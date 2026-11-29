@@ -152,3 +152,11 @@ jobs:
         run: |
           export EBOOK_BRIDGE_SCRIPTS="$GITHUB_WORKSPACE/bridge/scripts"
           bash "$EBOOK_BRIDGE_SCRIPTS/ebook_public_release.sh"
+      - name: Retain safe eBOOK candidate resource and SDK audit summaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ebook-owner-candidate-${{ inputs.reader_sha }}
+          path: reader/build/owner-release/*.json
+          if-no-files-found: ignore
+          retention-days: 7

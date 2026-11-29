@@ -80,6 +80,19 @@ python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_public_contract.py" metadata \
 private_command packaging python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_prepare_archive.py" \
   "$archive_path/Products/Applications/eBOOK.app" "$baseline_archive/Products/Applications/eBOOK.app"
 cat "$private_dir/packaging.log"
+# These are actual package checks, not a replacement for the owner's phone trial.
+# The SDK audit preserves unresolved upstream material as BLOCKED for public
+# readiness. This owner-authorized upload does not submit the App for review.
+evidence_dir="$PWD/build/owner-release"
+mkdir -p "$evidence_dir"
+python3 scripts/verify_localization_bundle.py \
+  --app "$archive_path/Products/Applications/eBOOK.app" \
+  --expected-version 1.0 --expected-build "$build_number" \
+  --output "$evidence_dir/localization-archive.json"
+python3 tools/suxin/scripts/audit_sdk_privacy.py \
+  --app "$archive_path/Products/Applications/eBOOK.app" --link-map "$link_map" \
+  --runtime-archive .local-test-data/s02b/downloads/onnxruntime-ios-1.28.2.zip \
+  --output "$evidence_dir/sdk-archive.json"
 if [[ "$operation" == prepare-only ]]; then
   echo "EBOOK_PUBLIC_PREPARED_NO_SIGNING_NO_UPLOAD version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
   exit 0
@@ -104,6 +117,10 @@ assert len(ipas) == 1
 print(ipas[0])
 PY
 )
+python3 tools/suxin/scripts/audit_sdk_privacy.py \
+  --ipa "$ipa" --link-map "$link_map" --reference "$evidence_dir/sdk-archive.json" \
+  --runtime-archive .local-test-data/s02b/downloads/onnxruntime-ios-1.28.2.zip \
+  --output "$evidence_dir/sdk-signed-ipa.json"
 # This exact IPA was genuinely signed, verified, hashed and validated above.
 private_command upload xcrun altool --upload-app --file "$ipa" --type ios \
   --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" --output-format json

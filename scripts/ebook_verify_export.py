@@ -138,6 +138,11 @@ with tempfile.TemporaryDirectory(prefix='ebook-export-audit-', dir=os.environ['R
         trust = run(verification_args)
         certificate_audit.update({'chain_trust_exit': trust.returncode, 'chain_trust_errors': error_categories(trust),
             'leaf_present_in_profile': certificates[0].read_bytes() in profile.get('DeveloperCertificates', [])})
+    candidate_resources = {}
+    if os.environ.get('EBOOK_EXPECTED_VERSION') == '1.0':
+        from verify_localization_bundle import validate_bundle
+        candidate_resources = validate_bundle(app, expected_version='1.0',
+                                              expected_build=info['CFBundleVersion'])
     metadata = {
         'build': info['CFBundleVersion'], 'source_sha': os.environ['EBOOK_TESTED_SHA'],
         'no_upload': True, 'ipa_bytes': ipa.stat().st_size,
@@ -154,6 +159,7 @@ with tempfile.TemporaryDirectory(prefix='ebook-export-audit-', dir=os.environ['R
         'component_audits': component_audits,
         'certificate_audit': certificate_audit,
         **validate_resources(app),
+        **candidate_resources,
     }
     print('EBOOK_SIGNED_EXPORT_AUDIT ' + json.dumps(metadata, sort_keys=True))
     passed = all(metadata[name] for name in ['codesign_deep_strict', 'apple_generic_anchor',
