@@ -288,11 +288,15 @@ def isolated_signing_identity(environ):
 
 def sign_framework(framework, identity, keychain):
     """One Apple XCFramework signing command for production and the sample."""
+    command = ['/usr/bin/codesign', '--timestamp', '--sign', identity]
+    if keychain is not None:
+        command += ['--keychain', str(keychain)]
+    command.append(str(framework))
     try:
-        run(['/usr/bin/codesign', '--timestamp', '--sign', identity, '--keychain', str(keychain), str(framework)],
-            'SDK_CODESIGN')
+        run(command, 'SDK_CODESIGN')
     except SigningError as error:
         error.diagnostic.update({'valid_identity_pin_matched': True, 'keychain_scope': 'TEMPORARY_ISOLATED',
+                                 'explicit_keychain_argument': keychain is not None,
                                  'timestamp_requested': True, 'deep_signing_requested': False})
         raise
 
@@ -316,16 +320,36 @@ def diagnostic_search_list(keychain):
     original = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_READ').decode())
     require(0 < len(original) <= 32 and all(PurePosixPath(p).is_absolute() and '\0' not in p for p in original),
             'PROBE_SEARCH_LIST_SHAPE')
-    updated = [str(keychain), *[p for p in original if p != str(keychain)]]
+    canonical = lambda paths: [os.path.realpath(p) for p in paths]
+    target = os.path.realpath(str(keychain))
+    original_canonical = canonical(original)
+    updated = [str(keychain), *[p for p in original if os.path.realpath(p) != target]]
+    context = {'original_keychain_count': len(original), 'requested_keychain_count': len(updated),
+               'registered_keychain_count': 0, 'temporary_keychain_registered': False,
+               'requested_canonical_list_matches': False, 'original_search_list_restored': False}
     try:
         run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *updated], 'PROBE_SEARCH_LIST_SET')
         actual = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_CONFIRM').decode())
-        require(actual == updated, 'PROBE_SEARCH_LIST_SET_MISMATCH')
-        yield
+        actual_canonical = canonical(actual)
+        context.update({'registered_keychain_count': len(actual), 'temporary_keychain_registered': target in actual_canonical,
+                        'requested_canonical_list_matches': actual_canonical == canonical(updated)})
+        require(context['temporary_keychain_registered'] and context['requested_canonical_list_matches'],
+                'PROBE_SEARCH_LIST_SET_MISMATCH')
+        yield context
+    except SigningError as error:
+        error.diagnostic['search_list_context'] = context
+        raise
     finally:
-        run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *original], 'PROBE_SEARCH_LIST_RESTORE')
-        restored = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_RECHECK').decode())
-        require(restored == original, 'PROBE_SEARCH_LIST_RESTORE_MISMATCH')
+        try:
+            # Send the exact original paths/order back to security. Compare its
+            # readback canonically because macOS normalizes /private/var aliases.
+            run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *original], 'PROBE_SEARCH_LIST_RESTORE')
+            restored = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_RECHECK').decode())
+            context['original_search_list_restored'] = canonical(restored) == original_canonical
+            require(context['original_search_list_restored'], 'PROBE_SEARCH_LIST_RESTORE_MISMATCH')
+        except SigningError as error:
+            error.diagnostic['search_list_context'] = context
+            raise
 
 
 def probe_only(environ):
@@ -340,11 +364,14 @@ def probe_only(environ):
             except (ValueError, OSError) as error:
                 raise SigningError('DIAGNOSTIC_SAMPLE_BUILD_CONTRACT') from error
             before = sample_payload(framework)
+            search_context = None
             try:
                 with isolated_signing_identity(environ) as (team, identity, keychain, temporary):
                     if index == 2:
-                        with diagnostic_search_list(keychain):
-                            sign_framework(framework, identity, keychain)
+                        with diagnostic_search_list(keychain) as search_context:
+                            # The diagnostic retry uses Apple's documented
+                            # search-list identity lookup, still with exact SHA1.
+                            sign_framework(framework, identity, None)
                             signature = verify_framework_signature(framework, team, identity, temporary)
                     else:
                         sign_framework(framework, identity, keychain)
@@ -361,7 +388,7 @@ def probe_only(environ):
                 error.diagnostic['diagnostic_attempts'] = attempts
                 raise
             attempts.append({'attempt': index, 'search_list_augmented': index == 2, 'status': 'PASS',
-                             'search_list_restored': index == 2})
+                             'search_list_restored': index == 2, 'search_list_context': search_context or {}})
             break
     return {'schema': 'ebook-sdk-signature-probe-v1', 'status': 'PASS_DIAGNOSTIC_SAMPLE',
             'scope': 'DIAGNOSTIC_SAMPLE', **build, **signature, 'sample_payload_sha256': before,
