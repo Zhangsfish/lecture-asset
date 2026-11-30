@@ -32,6 +32,17 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def verify_csr_result(returncode, stdout, stderr, output):
+    # OpenSSL/LibreSSL versions send req -verify diagnostics to different BIOs:
+    # stderr, stdout, or the requested -out file. Require explicit success and
+    # reject failure text even when older versions return zero for a bad CSR.
+    channels = b'\n'.join([stdout, stderr, output])
+    success = re.search(rb'(?im)^\s*(?:Certificate request self-signature )?verify\s+OK\s*$', channels)
+    failure = re.search(rb'\b(?:fail(?:ure|ed)?|error|invalid)\b', channels, re.I)
+    require(returncode == 0 and success is not None and failure is None,
+            'PUBLIC_CSR_SIGNATURE_NOT_VERIFIED')
+
+
 def openssl(arguments, data=b''):
     command = shutil.which('openssl')
     require(command is not None, 'EXISTING_OPENSSL_REQUIRED')
@@ -45,11 +56,10 @@ def openssl(arguments, data=b''):
         result = subprocess.run([command, *arguments, '-in', str(source), '-out', str(target)],
                                 capture_output=True, timeout=30)
         require(result.returncode == 0, 'PUBLIC_CRYPTO_VALIDATION_FAILED')
-        if arguments[0] == 'req' and '-verify' in arguments:
-            require(re.search(rb'verify\s+OK\b', result.stderr, re.I) is not None,
-                    'PUBLIC_CSR_SIGNATURE_NOT_VERIFIED')
         output = target.read_bytes() if target.exists() else b''
         require(len(output) <= 65536, 'PUBLIC_CRYPTO_OUTPUT_LIMIT')
+        if arguments[0] == 'req' and '-verify' in arguments:
+            verify_csr_result(result.returncode, result.stdout, result.stderr, output)
         return output
 
 

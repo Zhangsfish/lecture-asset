@@ -66,11 +66,34 @@ class CertificateContracts(unittest.TestCase):
         self.assertEqual(der, self.material[0][0])
         self.assertTrue(pem.startswith('-----BEGIN CERTIFICATE REQUEST-----\n'))
         self.assertEqual(spki, cert.certificate(self.row())[2])
-        altered = der[:-1] + bytes([der[-1] ^ 1])
-        with self.assertRaises(cert.CertificateError):
-            cert.read_csr(self.event(altered))
+        # Flip bytes inside the RSA signature while preserving ASN.1 structure.
+        for distance in (1, 17):
+            altered = bytearray(der)
+            altered[-distance] ^= 1
+            with self.subTest(signature_byte=distance), self.assertRaises(cert.CertificateError):
+                cert.read_csr(self.event(bytes(altered)))
         with self.assertRaises(cert.CertificateError):
             cert.read_csr(self.event(der + b'trailing'))
+
+    def test_csr_verify_success_accepts_each_real_output_channel(self):
+        for channel in range(3):
+            values = [b'', b'', b'']
+            values[channel] = b'verify OK\r\n'
+            cert.verify_csr_result(0, *values)
+        cert.verify_csr_result(0, b'', b'Certificate request self-signature verify OK\n', b'')
+
+    def test_csr_verify_failure_text_rejects_zero_exit_and_mixed_success(self):
+        for channel in range(3):
+            values = [b'', b'', b'']
+            values[channel] = b'verify failure\n'
+            with self.subTest(channel=channel), self.assertRaises(cert.CertificateError):
+                cert.verify_csr_result(0, *values)
+        for values in [(b'verify OK\n', b'verify failure\n', b''), (b'', b'', b''),
+                       (b'unverified text\n', b'', b'')]:
+            with self.assertRaises(cert.CertificateError):
+                cert.verify_csr_result(0, *values)
+        with self.assertRaises(cert.CertificateError):
+            cert.verify_csr_result(1, b'verify OK\n', b'', b'')
 
     def test_explicit_operation_and_strict_base64_are_required(self):
         event = self.event()
