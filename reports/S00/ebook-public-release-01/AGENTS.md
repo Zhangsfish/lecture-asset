@@ -1,5 +1,21 @@
 # eBOOK public release bridge
 
+## Direct owner TestFlight delivery (2026-11-30)
+
+The owner authorized direct delivery of verified eBOOK updates to the existing
+internal TestFlight group. The registered manual workflow's `public-owner-group`
+operation accepts the exact reader SHA and the existing `recheck_build` from a
+successful signed upload. It checks Apple's 1.0/iOS build contract, links only the
+existing Owner iPhone group if needed and requires association readback plus
+`IN_BETA_TESTING`. Continue to use `public-upload` for the signed binary and
+`public-status-only` for read-only checks.
+
+[Run 46359487400](https://github.com/Zhangsfish/lecture-asset/actions/runs/46359487400)
+verified 1.0 (55.1) in the owner group at 13:26 Beijing time on bridge
+`015071031d9760343a445485462aed6f2749b785` and reader
+`401ff88fbb2a905e1a296aec071bb2b27629c2d4`. Exact group access and installability
+were confirmed through the App Store Connect API.
+
 ## Actual distribution result (2026-11-28)
 
 Root-dispatched run 46158631882 completed success on bridge
