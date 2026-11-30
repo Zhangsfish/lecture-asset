@@ -1,8 +1,9 @@
 """Synthetic contracts only: no real certificates, keys, signing or Apple calls."""
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import plistlib
 import tempfile
 import unittest
@@ -175,6 +176,73 @@ class SDKSigningTests(unittest.TestCase):
         environment = child.call_args.kwargs['env']
         self.assertFalse(any(k in environment for k in (*sdk.SECRET_ENV, 'UNRELATED_ASC_CREDENTIAL')))
         self.assertNotIn('shell', child.call_args.kwargs)
+
+    def test_codesign_classification_never_returns_names_paths_or_secret_args(self):
+        raw = b'/Users/SYNTHETIC_LEGAL_NAME/private.xcframework: errSecInternalComponent\nSYNTHETIC_PASSWORD AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+        result = sdk.signing_failure(raw, 1)
+        self.assertEqual(result['matches'][0]['category'], 'PRIVATE_KEY_ACCESS_OR_TRUST_UNRESOLVED')
+        public = json.dumps(result)
+        for value in ['SYNTHETIC_LEGAL_NAME', '/Users/', 'SYNTHETIC_PASSWORD', 'A' * 40]:
+            self.assertNotIn(value, public)
+        self.assertEqual(result['matches'][0]['matched_phrase'], 'errSecInternalComponent')
+        unknown = sdk.signing_failure(b'synthetic unmatched error', 2)
+        self.assertEqual(unknown['matches'][0]['category'], 'UNCLASSIFIED_CODESIGN_FAILURE')
+
+    def test_probe_search_list_is_restored_after_real_operation_error(self):
+        original = ['/Users/SYNTHETIC/Library/Keychains/login.keychain-db', '/Library/Keychains/System.keychain']
+        state = original.copy()
+        def fake_run(args, _code, **_kwargs):
+            if '-s' in args:
+                state[:] = args[args.index('-s') + 1:]
+                return b''
+            return ('\n'.join('"' + p + '"' for p in state)).encode()
+        with patch.object(sdk, 'run', fake_run):
+            with self.assertRaisesRegex(sdk.SigningError, 'SYNTHETIC_OPERATION'):
+                with sdk.diagnostic_search_list(PurePosixPath('/private/tmp/SYNTHETIC.keychain-db')):
+                    self.assertEqual(state[0], '/private/tmp/SYNTHETIC.keychain-db')
+                    raise sdk.SigningError('SYNTHETIC_OPERATION')
+        self.assertEqual(state, original)
+
+    def test_probe_only_retries_keychain_failure_once_and_labels_sample(self):
+        import ebook_sdk_sign_probe as probe
+        sample = Path(self.temp.name) / 'sample.xcframework'; sample.mkdir()
+        (sample / 'synthetic-resource').write_bytes(b'not a production SDK')
+        @contextmanager
+        def identity(_env):
+            yield 'SYNTHETIC1', 'A' * 40, Path('/private/tmp/SYNTHETIC.keychain-db'), Path(self.temp.name)
+        @contextmanager
+        def search(_keychain):
+            yield
+        calls = []
+        def attempt(*_args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise sdk.SigningError('SDK_CODESIGN', sdk.signing_failure(b'errSecInternalComponent', 1))
+        with patch.object(sdk.platform, 'system', return_value='Darwin'), \
+                patch.object(probe, 'build_sample', return_value=(sample, {'native_build': 'SYNTHETIC_NOT_EXECUTED'})), \
+                patch.object(sdk, 'isolated_signing_identity', identity), patch.object(sdk, 'diagnostic_search_list', search), \
+                patch.object(sdk, 'sign_framework', attempt), patch.object(sdk, 'verify_framework_signature', return_value={}):
+            result = sdk.probe_only(self.env)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([a['status'] for a in result['attempts']], ['FAIL', 'PASS'])
+        self.assertEqual(result['scope'], 'DIAGNOSTIC_SAMPLE')
+        self.assertEqual(result['production_sdk_signature'], 'NOT_TESTED')
+
+    def test_probe_does_not_retry_bundle_failure_as_keychain_problem(self):
+        import ebook_sdk_sign_probe as probe
+        sample = Path(self.temp.name) / 'sample.xcframework'; sample.mkdir()
+        @contextmanager
+        def identity(_env):
+            yield 'SYNTHETIC1', 'A' * 40, Path('/private/tmp/SYNTHETIC.keychain-db'), Path(self.temp.name)
+        failure = sdk.SigningError('SDK_CODESIGN', sdk.signing_failure(b'bundle format unrecognized', 1))
+        with patch.object(sdk.platform, 'system', return_value='Darwin'), \
+                patch.object(probe, 'build_sample', return_value=(sample, {})), \
+                patch.object(sdk, 'isolated_signing_identity', identity), \
+                patch.object(sdk, 'sign_framework', side_effect=failure) as signing:
+            with self.assertRaises(sdk.SigningError):
+                sdk.probe_only(self.env)
+        self.assertEqual(signing.call_count, 1)
+        self.assertEqual(len(failure.diagnostic['diagnostic_attempts']), 1)
 
 
 if __name__ == '__main__':

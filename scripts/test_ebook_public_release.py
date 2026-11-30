@@ -139,7 +139,7 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertIn('ci_integration.py --scope formats --source-runtime', signing_step)
         self.assertEqual(public_job.count('secrets.'), 5)
         self.assertIn('        default: prepare-only\n', routed)
-        self.assertIn('public-prepare, public-upload, public-status-only, public-owner-group, public-issue-certificate]', routed)
+        self.assertIn('public-prepare, public-upload, public-status-only, public-owner-group, public-issue-certificate, public-probe-sdk-signature]', routed)
         self.assertIn("inputs.operation == 'public-owner-group'", owner_job)
         self.assertIn('EBOOK_PUBLIC_OPERATION: owner-group', owner_job)
         self.assertNotIn('xcodebuild', owner_job)

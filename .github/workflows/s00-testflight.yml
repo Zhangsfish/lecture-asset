@@ -6,7 +6,7 @@ on:
         description: Prepare only, or owner-authorized internal TestFlight upload
         required: true
         type: choice
-        options: [prepare-only, upload, inspect-export, status-only, public-prepare, public-upload, public-status-only, public-owner-group, public-issue-certificate]
+        options: [prepare-only, upload, inspect-export, status-only, public-prepare, public-upload, public-status-only, public-owner-group, public-issue-certificate, public-probe-sdk-signature]
         default: prepare-only
       reader_sha:
         description: Public operations only; exact reviewed eBOOK source SHA (40 lowercase hexadecimal characters)
@@ -287,5 +287,33 @@ jobs:
           path: |
             bridge/build/certificate-public/distribution.cer
             bridge/build/certificate-public/STATUS.json
+          if-no-files-found: ignore
+          retention-days: 7
+  sdk-signature-probe:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/codex/ebook-device-installation' && inputs.operation == 'public-probe-sdk-signature'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: bridge
+          persist-credentials: false
+      - name: Validate the diagnostic tool before loading the SDK signing identity
+        run: python3 bridge/scripts/test_ebook_sign_source_sdk.py
+      - name: Reproduce SDK signing on a small iOS XCFramework
+        env:
+          EBOOK_SDK_EXPECTED_CERT_SHA1: ${{ inputs.source_sdk_certificate_sha1 }}
+          EBOOK_SDK_EXPECTED_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          EBOOK_SDK_P12_BASE64: ${{ secrets.EBOOK_SDK_P12_BASE64 }}
+          EBOOK_SDK_P12_PASSWORD: ${{ secrets.EBOOK_SDK_P12_PASSWORD }}
+        run: |
+          python3 bridge/scripts/ebook_sign_source_sdk.py --probe-only \
+            --evidence bridge/build/sdk-signature-probe/STATUS.json
+      - name: Retain public-safe signature diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ebook-sdk-signature-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: bridge/build/sdk-signature-probe/STATUS.json
           if-no-files-found: ignore
           retention-days: 7

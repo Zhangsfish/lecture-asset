@@ -3,13 +3,15 @@
 
 Secrets: EBOOK_SDK_P12_BASE64, EBOOK_SDK_P12_PASSWORD. Public pins:
 EBOOK_SDK_EXPECTED_TEAM_ID, EBOOK_SDK_EXPECTED_CERT_SHA1.
-No certificate creation, App signing, upload, keychain search-list replacement,
-or raw subprocess output. Source receipt stays unchanged; evidence is separate.
+No certificate creation, App signing, upload, production search-list changes,
+or raw subprocess output. A diagnostic-only keychain retry saves and restores
+the original search list. Source receipt stays unchanged; evidence is separate.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -18,6 +20,7 @@ import platform
 import plistlib
 import re
 import secrets
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -34,6 +37,11 @@ SECRET_ENV = ('EBOOK_SDK_P12_BASE64', 'EBOOK_SDK_P12_PASSWORD')
 
 class SigningError(Exception):
     """Only fixed error codes, never a command, path, secret or raw tool output."""
+
+    def __init__(self, code, diagnostic=None):
+        super().__init__(code)
+        self.code = code
+        self.diagnostic = diagnostic or {}
 
 
 def require(condition, code):
@@ -146,27 +154,55 @@ def credentials(environ):
     return team, fingerprint, password, data
 
 
+def signing_failure(output, returncode):
+    """Allowlisted classifications, never raw errors, paths, names or arguments."""
+    rules = [
+        (b'user interaction is not allowed', 'KEYCHAIN_INTERACTION_NOT_ALLOWED', 'user interaction is not allowed'),
+        (b'errsecinteractionnotallowed', 'KEYCHAIN_INTERACTION_NOT_ALLOWED', 'errSecInteractionNotAllowed'),
+        (b'errsecinternalcomponent', 'PRIVATE_KEY_ACCESS_OR_TRUST_UNRESOLVED', 'errSecInternalComponent'),
+        (b'unable to build chain to self-signed root', 'CERTIFICATE_CHAIN_TRUST', 'unable to build chain to self-signed root'),
+        (b'cssmerr_tp_not_trusted', 'CERTIFICATE_CHAIN_TRUST', 'CSSMERR_TP_NOT_TRUSTED'),
+        (b'no identity found', 'SIGNING_IDENTITY_UNAVAILABLE', 'no identity found'),
+        (b'the specified item could not be found in the keychain', 'KEYCHAIN_ITEM_UNAVAILABLE', 'keychain item could not be found'),
+        (b'resource fork, finder information, or similar detritus not allowed', 'RESOURCE_METADATA_REJECTED', 'resource fork or Finder metadata not allowed'),
+        (b'bundle format', 'BUNDLE_FORMAT_REJECTED', 'bundle format'),
+        (b'cssmerr_tp_cert_expired', 'CERTIFICATE_EXPIRED', 'CSSMERR_TP_CERT_EXPIRED'),
+        (b'certificate has expired', 'CERTIFICATE_EXPIRED', 'certificate has expired'),
+        (b'timestamp service', 'TIMESTAMP_SERVICE_UNAVAILABLE', 'timestamp service'),
+        (b'timestamp server', 'TIMESTAMP_SERVICE_UNAVAILABLE', 'timestamp server'),
+        (b'unable to timestamp', 'TIMESTAMP_SERVICE_UNAVAILABLE', 'unable to timestamp'),
+        (b'permission denied', 'FILESYSTEM_PERMISSION', 'permission denied'),
+        (b'operation not permitted', 'FILESYSTEM_PERMISSION', 'operation not permitted'),
+        (b'already signed', 'EXISTING_SIGNATURE', 'already signed'),
+    ]
+    bounded = output[:65536].lower()
+    matches = [{'category': category, 'matched_phrase': phrase} for needle, category, phrase in rules if needle in bounded]
+    return {'returncode': returncode, 'output_bytes': len(output), 'scan_truncated': len(output) > 65536,
+            'matches': matches or [{'category': 'UNCLASSIFIED_CODESIGN_FAILURE', 'matched_phrase': 'NONE_ALLOWLISTED'}],
+            'raw_output_disclosed': False, 'command_arguments_disclosed': False}
+
+
 def run(args, code, *, input=None, cwd=None):
     # Neither shell tracing nor child processes inherit the encoded P12/password
     # or unrelated ASC credentials. security's import API requires -P in argv;
     # it is confined to this disposable runner and never logged by this helper.
-    env = {k: os.environ[k] for k in ('HOME', 'TMPDIR', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'SECURITYSESSIONID')
+    env = {k: os.environ[k] for k in ('HOME', 'TMPDIR', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'SECURITYSESSIONID', 'DEVELOPER_DIR')
            if k in os.environ}
     env['PATH'] = '/usr/bin:/bin:/usr/sbin:/sbin'
-    result = subprocess.run(args, input=input, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=120, env=env, cwd=cwd, check=False)
-    require(result.returncode == 0, code)
+    try:
+        result = subprocess.run(args, input=input, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=120, env=env, cwd=cwd, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise SigningError(code + '_TIMEOUT', {'timeout_seconds': 120, 'raw_output_disclosed': False}) from error
+    if result.returncode != 0:
+        diagnostic = signing_failure(result.stdout + result.stderr, result.returncode) if code == 'SDK_CODESIGN' else {}
+        raise SigningError(code, diagnostic)
     require(len(result.stdout) + len(result.stderr) <= 1024 * 1024, 'TOOL_OUTPUT_LIMIT')
     return result.stdout + result.stderr
 
 
-def verify_signed(package, team, identity, temporary):
+def verify_framework_signature(framework, team, identity, temporary):
     """Read back the exact Apple signature and its actual leaf certificate."""
-    payload = verify_package(package, signed=True)
-    framework = package.resolve() / 'onnxruntime.xcframework'
-    for row in payload['binaries']:
-        arch = run(['/usr/bin/lipo', '-archs', str(package / row['path'])], 'ACTUAL_SLICE_ARCH').decode().strip()
-        require(arch == row['architecture'], 'ACTUAL_SLICE_ARCH_MISMATCH')
     requirement = f'=anchor apple generic and certificate leaf[subject.OU] = "{team}"'
     run(['/usr/bin/codesign', '--verify', '--strict', '--verbose=2', '-R', requirement, str(framework)],
         'SDK_SIGNATURE_VERIFY')
@@ -180,10 +216,18 @@ def verify_signed(package, team, identity, temporary):
             'SDK_SIGNER_FINGERPRINT_MISMATCH')
     sealed = framework / '_CodeSignature/CodeResources'
     require(sealed.is_file() and not sealed.is_symlink(), 'SDK_RESOURCE_SEAL_MISSING')
-    return {**payload, 'schema': 'ebook-source-sdk-signature-v1', 'status': 'PASS_SIGNED_SOURCE_SDK',
-            'signature_verification': 'CODESIGN_STRICT_APPLE_ANCHOR_AND_TEAM',
+    return {'signature_verification': 'CODESIGN_STRICT_APPLE_ANCHOR_AND_TEAM',
             'team_id': team, 'signer_certificate_sha256': digest(leaf),
-            'secure_timestamp': True, 'resource_seal_sha256': digest(sealed),
+            'secure_timestamp': True, 'resource_seal_sha256': digest(sealed)}
+
+
+def verify_signed(package, team, identity, temporary):
+    payload = verify_package(package, signed=True)
+    for row in payload['binaries']:
+        arch = run(['/usr/bin/lipo', '-archs', str(package / row['path'])], 'ACTUAL_SLICE_ARCH').decode().strip()
+        require(arch == row['architecture'], 'ACTUAL_SLICE_ARCH_MISMATCH')
+    signature = verify_framework_signature(package.resolve() / 'onnxruntime.xcframework', team, identity, temporary)
+    return {**payload, **signature, 'schema': 'ebook-source-sdk-signature-v1', 'status': 'PASS_SIGNED_SOURCE_SDK',
             'source_payload_unchanged': True, 'original_build_receipt_unchanged': True,
             'signature_origin': 'OWNER_BUILT_AND_SIGNED_SOURCE_SDK_NOT_MICROSOFT_BINARY',
             'app_signing_and_export': 'NOT_PERFORMED', 'app_store_clearance': 'NOT_ESTABLISHED'}
@@ -198,18 +242,16 @@ def verify_only(package, environ):
             'temporary_keychain_cleanup': 'NOT_CREATED_VERIFY_ONLY'}
 
 
-def sign(package, environ):
-    require(platform.system() == 'Darwin', 'MACOS_REQUIRED')
-    before = verify_package(package)
+@contextmanager
+def isolated_signing_identity(environ):
+    """The identical temporary import/ACL/identity path serves both targets."""
     team, identity, password, data = credentials(environ)
-    framework = package.resolve() / 'onnxruntime.xcframework'
-    require(not (framework / '_CodeSignature').exists(), 'SOURCE_SDK_ALREADY_SIGNED')
     with tempfile.TemporaryDirectory(prefix='ebook-sdk-sign-') as directory:
         temporary = Path(directory)
         p12, keychain = temporary / 'identity.p12', temporary / 'isolated.keychain-db'
         p12.write_bytes(data); p12.chmod(0o600)
         keychain_password = secrets.token_urlsafe(36)
-        created = False
+        created, failure = False, None
         try:
             info = run(['/usr/bin/openssl', 'pkcs12', '-info', '-noout', '-in', str(p12), '-passin', 'stdin'],
                        'PKCS12_DECRYPT_OR_FORMAT', input=(password + '\n').encode())
@@ -226,32 +268,141 @@ def sign(package, environ):
             found = run(['/usr/bin/security', 'find-identity', '-v', '-p', 'codesigning', str(keychain)], 'IDENTITY_READBACK')
             fingerprints = re.findall(rb'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s', found, re.M)
             require(sum(v.decode().upper() == identity for v in fingerprints) == 1, 'PINNED_VALID_IDENTITY_REQUIRED')
-            run(['/usr/bin/codesign', '--timestamp', '--sign', identity, '--keychain', str(keychain), str(framework)],
-                'SDK_CODESIGN')
-            evidence = verify_signed(package, team, identity, temporary)
-            require(before == {k: evidence[k] for k in before}, 'SDK_SIGNING_CHANGED_SOURCE_PAYLOAD')
+            yield team, identity, keychain, temporary
+        except SigningError as error:
+            failure = error
+            raise
         finally:
             if created or keychain.exists():
                 # Failure to remove a temporary private-key store is a failure,
                 # never a successful signing receipt. No login keychain touched.
-                run(['/usr/bin/security', 'delete-keychain', str(keychain)], 'KEYCHAIN_CLEANUP')
+                try:
+                    run(['/usr/bin/security', 'delete-keychain', str(keychain)], 'KEYCHAIN_CLEANUP')
+                except SigningError as error:
+                    if failure:
+                        error.diagnostic['preceding_failure'] = {'code': failure.code, 'diagnostic': failure.diagnostic}
+                    raise
+            if failure:
+                failure.diagnostic['temporary_keychain_cleanup'] = 'VERIFIED_REMOVED' if created else 'NOT_CREATED'
+
+
+def sign_framework(framework, identity, keychain):
+    """One Apple XCFramework signing command for production and the sample."""
+    try:
+        run(['/usr/bin/codesign', '--timestamp', '--sign', identity, '--keychain', str(keychain), str(framework)],
+            'SDK_CODESIGN')
+    except SigningError as error:
+        error.diagnostic.update({'valid_identity_pin_matched': True, 'keychain_scope': 'TEMPORARY_ISOLATED',
+                                 'timestamp_requested': True, 'deep_signing_requested': False})
+        raise
+
+
+def sign(package, environ):
+    require(platform.system() == 'Darwin', 'MACOS_REQUIRED')
+    before = verify_package(package)
+    framework = package.resolve() / 'onnxruntime.xcframework'
+    require(not (framework / '_CodeSignature').exists(), 'SOURCE_SDK_ALREADY_SIGNED')
+    with isolated_signing_identity(environ) as (team, identity, keychain, temporary):
+        sign_framework(framework, identity, keychain)
+        evidence = verify_signed(package, team, identity, temporary)
+        require(before == {k: evidence[k] for k in before}, 'SDK_SIGNING_CHANGED_SOURCE_PAYLOAD')
     return {**evidence, 'operation': 'SIGN', 'private_key_material': 'REMOVED_AFTER_SIGNING',
             'temporary_keychain_cleanup': 'VERIFIED_REMOVED'}
 
 
+@contextmanager
+def diagnostic_search_list(keychain):
+    """Probe-only opt-in: save and restore exact user search-list paths privately."""
+    original = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_READ').decode())
+    require(0 < len(original) <= 32 and all(PurePosixPath(p).is_absolute() and '\0' not in p for p in original),
+            'PROBE_SEARCH_LIST_SHAPE')
+    updated = [str(keychain), *[p for p in original if p != str(keychain)]]
+    try:
+        run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *updated], 'PROBE_SEARCH_LIST_SET')
+        actual = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_CONFIRM').decode())
+        require(actual == updated, 'PROBE_SEARCH_LIST_SET_MISMATCH')
+        yield
+    finally:
+        run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *original], 'PROBE_SEARCH_LIST_RESTORE')
+        restored = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_RECHECK').decode())
+        require(restored == original, 'PROBE_SEARCH_LIST_RESTORE_MISMATCH')
+
+
+def probe_only(environ):
+    """Compile and genuinely sign a disposable diagnostic sample, never ORT."""
+    require(platform.system() == 'Darwin', 'MACOS_REQUIRED')
+    from ebook_sdk_sign_probe import build_sample, sample_payload
+    attempts = []
+    with tempfile.TemporaryDirectory(prefix='ebook-sdk-probe-') as directory:
+        for index in (1, 2):
+            try:
+                framework, build = build_sample(Path(directory) / f'attempt-{index}', run)
+            except (ValueError, OSError) as error:
+                raise SigningError('DIAGNOSTIC_SAMPLE_BUILD_CONTRACT') from error
+            before = sample_payload(framework)
+            try:
+                with isolated_signing_identity(environ) as (team, identity, keychain, temporary):
+                    if index == 2:
+                        with diagnostic_search_list(keychain):
+                            sign_framework(framework, identity, keychain)
+                            signature = verify_framework_signature(framework, team, identity, temporary)
+                    else:
+                        sign_framework(framework, identity, keychain)
+                        signature = verify_framework_signature(framework, team, identity, temporary)
+                    require(before == sample_payload(framework), 'DIAGNOSTIC_PAYLOAD_CHANGED')
+            except SigningError as error:
+                attempts.append({'attempt': index, 'search_list_augmented': index == 2, 'status': 'FAIL',
+                                 'failure_code': error.code, 'diagnostic': error.diagnostic.copy()})
+                categories = {m['category'] for m in error.diagnostic.get('matches', [])}
+                keychain_related = categories & {'KEYCHAIN_INTERACTION_NOT_ALLOWED', 'PRIVATE_KEY_ACCESS_OR_TRUST_UNRESOLVED',
+                                                'KEYCHAIN_ITEM_UNAVAILABLE', 'SIGNING_IDENTITY_UNAVAILABLE'}
+                if index == 1 and error.code == 'SDK_CODESIGN' and keychain_related:
+                    continue
+                error.diagnostic['diagnostic_attempts'] = attempts
+                raise
+            attempts.append({'attempt': index, 'search_list_augmented': index == 2, 'status': 'PASS',
+                             'search_list_restored': index == 2})
+            break
+    return {'schema': 'ebook-sdk-signature-probe-v1', 'status': 'PASS_DIAGNOSTIC_SAMPLE',
+            'scope': 'DIAGNOSTIC_SAMPLE', **build, **signature, 'sample_payload_sha256': before,
+            'attempts': attempts, 'diagnostic_search_list_retry_used': len(attempts) == 2,
+            'temporary_keychain_cleanup': 'VERIFIED_REMOVED', 'private_key_material': 'REMOVED_AFTER_SIGNING',
+            'production_sdk_signature': 'NOT_TESTED', 'source_runtime_inference': 'NOT_TESTED',
+            'app_signing_and_export': 'NOT_PERFORMED', 'app_store_clearance': 'NOT_ESTABLISHED'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source-package', required=True, type=Path)
+    parser.add_argument('--source-package', type=Path)
     parser.add_argument('--evidence', required=True, type=Path)
-    parser.add_argument('--verify-only', action='store_true', help='Verify a previously signed SDK without PKCS12 secrets')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--verify-only', action='store_true', help='Verify a previously signed SDK without PKCS12 secrets')
+    mode.add_argument('--probe-only', action='store_true', help='Compile and really sign an isolated diagnostic sample, never ORT')
     args = parser.parse_args()
+    if not args.probe_only and not args.source_package:
+        parser.error('--source-package is required unless --probe-only is selected')
+    if args.probe_only and args.source_package:
+        parser.error('--probe-only does not accept a production source package')
     require(not args.evidence.exists() and not args.evidence.is_symlink(), 'EVIDENCE_ALREADY_EXISTS')
-    require(not args.evidence.resolve().is_relative_to(args.source_package.resolve()), 'EVIDENCE_OUTSIDE_PACKAGE_REQUIRED')
-    report = verify_only(args.source_package, os.environ) if args.verify_only else sign(args.source_package, os.environ)
+    if args.source_package:
+        require(not args.evidence.resolve().is_relative_to(args.source_package.resolve()), 'EVIDENCE_OUTSIDE_PACKAGE_REQUIRED')
+    try:
+        report = (probe_only(os.environ) if args.probe_only else verify_only(args.source_package, os.environ)
+                  if args.verify_only else sign(args.source_package, os.environ))
+    except SigningError as error:
+        if args.probe_only:
+            failure = {'schema': 'ebook-sdk-signature-probe-v1', 'scope': 'DIAGNOSTIC_SAMPLE',
+                       'status': 'FAIL_DIAGNOSTIC_SAMPLE', 'failure_code': error.code, 'diagnostic': error.diagnostic,
+                       'production_sdk_signature': 'NOT_TESTED', 'app_store_clearance': 'NOT_ESTABLISHED'}
+            args.evidence.parent.mkdir(parents=True, exist_ok=True)
+            with args.evidence.open('x', encoding='utf-8') as stream:
+                stream.write(json.dumps(failure, indent=2, sort_keys=True) + '\n')
+        raise
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
     with args.evidence.open('x', encoding='utf-8') as stream:
         stream.write(json.dumps(report, indent=2, sort_keys=True) + '\n')
-    print('EBOOK_SOURCE_SDK_SIGNATURE ' + json.dumps(report, sort_keys=True))
+    prefix = 'EBOOK_SDK_SIGNATURE_PROBE ' if args.probe_only else 'EBOOK_SOURCE_SDK_SIGNATURE '
+    print(prefix + json.dumps(report, sort_keys=True))
 
 
 if __name__ == '__main__':
@@ -262,6 +413,8 @@ if __name__ == '__main__':
         main()
     except SigningError as error:
         print('EBOOK_SOURCE_SDK_SIGNATURE_BLOCKED ' + str(error))
+        if error.diagnostic:
+            print('EBOOK_SDK_TOOL_DIAGNOSTIC ' + json.dumps({'failure_code': error.code, **error.diagnostic}, sort_keys=True))
         raise SystemExit(2)
     except KeyboardInterrupt:
         print('EBOOK_SOURCE_SDK_SIGNATURE_BLOCKED SIGNING_INTERRUPTED')
