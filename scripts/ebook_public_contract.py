@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import subprocess
 import tempfile
 import zipfile
@@ -34,19 +35,48 @@ def capture(args):
     return result.stdout
 
 
-def source_contract(root, sha):
+def generated_project_contract(root, status):
+    expected_paths = {'eBOOK.xcodeproj/project.pbxproj',
+                      'eBOOK.xcodeproj/xcshareddata/xcschemes/eBOOK.xcscheme'}
+    generator = root / 'scripts/generate_xcode_project.py'
+    require(generator.is_file() and not generator.is_symlink(), 'SOURCE_GENERATOR_MISSING')
+    generated = runpy.run_path(str(generator))['generate'](True)
+    require(isinstance(generated, dict) and set(generated) == expected_paths,
+            'SOURCE_GENERATED_PATHS_UNEXPECTED')
+    changed = []
+    for row in filter(None, status.decode().split('\0')):
+        require(row.startswith(' M ') and row[3:] in expected_paths, 'NON_GENERATED_READER_CHANGE')
+        changed.append(row[3:])
+    require('eBOOK.xcodeproj/project.pbxproj' in changed, 'SOURCE_PROJECT_NOT_GENERATED')
+    hashes = {}
+    for relative, content in generated.items():
+        path = root / relative
+        require(isinstance(content, str) and path.is_file() and not path.is_symlink(),
+                'SOURCE_GENERATED_PROJECT_MISSING')
+        require(path.read_bytes() == content.encode('utf-8'), 'SOURCE_GENERATED_CONTENT_MISMATCH')
+        hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {'controlled_generated_project_only': True, 'generated_file_sha256': hashes}
+
+
+def source_contract(root, sha, generated_source_runtime=False):
     require(re.fullmatch(r'[0-9a-f]{40}', sha or ''), 'FULL_READER_SHA_REQUIRED')
     require(capture(['git', '-C', str(root), 'rev-parse', 'HEAD']).decode().strip() == sha,
             'READER_SHA_MISMATCH')
-    require(not capture(['git', '-C', str(root), 'status', '--porcelain', '--untracked-files=all']).strip(),
-            'DIRTY_READER_CHECKOUT')
+    generated = {}
+    if generated_source_runtime:
+        status = capture(['git', '-C', str(root), 'status', '--porcelain=v1', '-z', '--untracked-files=all'])
+        generated = generated_project_contract(root, status)
+    else:
+        require(not capture(['git', '-C', str(root), 'status', '--porcelain', '--untracked-files=all']).strip(),
+                'DIRTY_READER_CHECKOUT')
     tracked = capture(['git', '-C', str(root), 'ls-files', '-z', '--', 'Sources',
                        'eBOOK.xcodeproj', 'scripts/generate_xcode_project.py']).decode().split('\0')
     for relative in filter(None, tracked):
         path = root / relative
         require(not path.is_symlink(), 'SOURCE_SYMLINK')
         require(not any(token in path.read_bytes() for token in AGE_TOKENS), 'AGE_RUNTIME_SOURCE')
-    return {'source_sha': sha, 'clean_pinned_checkout': True, 'age_runtime_source_absent': True}
+    return {'source_sha': sha, 'clean_pinned_checkout': not generated_source_runtime,
+            'age_runtime_source_absent': True, **generated}
 
 
 def export_options(team):
@@ -148,11 +178,11 @@ def signed_contract(folder, build, audit_log):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=['source', 'options', 'metadata', 'signed', 'digest'])
+    parser.add_argument('mode', choices=['source', 'source-generated', 'options', 'metadata', 'signed', 'digest'])
     parser.add_argument('paths', nargs='*')
     args = parser.parse_args()
-    if args.mode == 'source':
-        result = source_contract(Path.cwd(), os.environ.get('EBOOK_TESTED_SHA', ''))
+    if args.mode in ('source', 'source-generated'):
+        result = source_contract(Path.cwd(), os.environ.get('EBOOK_TESTED_SHA', ''), args.mode == 'source-generated')
     elif args.mode == 'options':
         Path(args.paths[0]).write_bytes(plistlib.dumps(export_options(os.environ.get('APPLE_TEAM_ID'))))
         result = {'public_export_options': True, 'testFlightInternalTestingOnly': False}

@@ -16,6 +16,15 @@ on:
         description: Exact existing build number for status-only; never re-upload it
         required: false
         type: string
+      source_runtime:
+        description: Build the fixed SDK from source
+        required: false
+        type: boolean
+        default: false
+      source_sdk_certificate_sha1:
+        description: Exact certificate fingerprint for signing the source SDK
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -25,12 +34,15 @@ jobs:
   public-release:
     if: github.event.repository.private == false
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.source_runtime && 120 || 60 }}
     env:
       EBOOK_TESTED_SHA: ${{ inputs.reader_sha }}
       EBOOK_EXPECTED_VERSION: '1.0'
       EBOOK_PUBLIC_OPERATION: ${{ inputs.operation }}
       EBOOK_RECHECK_BUILD: ${{ inputs.recheck_build }}
+      EBOOK_SOURCE_RUNTIME: ${{ inputs.source_runtime && 'true' || 'false' }}
+      EBOOK_SDK_EXPECTED_CERT_SHA1: ${{ inputs.source_sdk_certificate_sha1 }}
+      EBOOK_SDK_EXPECTED_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -41,6 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$EBOOK_TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo EBOOK_PUBLIC_FULL_SHA_REQUIRED; exit 2; }
+          python3 bridge/scripts/ebook_source_runtime_prepare.py guard
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: Zhangsfish/eBOOK
@@ -52,10 +65,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 ../bridge/scripts/ebook_public_contract.py source
-          python3 tools/suxin/scripts/prepare_resources.py
-          python3 tools/suxin/scripts/inspect_runtime.py
-          python3 scripts/generate_xcode_project.py --check
-          python3 ../bridge/scripts/ebook_public_contract.py source
+          if [[ "$EBOOK_SOURCE_RUNTIME" == true ]]; then
+            python3 ../bridge/scripts/ebook_source_runtime_prepare.py prepare
+            python3 scripts/generate_xcode_project.py --check --source-runtime
+            python3 ../bridge/scripts/ebook_public_contract.py source-generated
+          else
+            python3 tools/suxin/scripts/prepare_resources.py
+            python3 tools/suxin/scripts/inspect_runtime.py
+            python3 scripts/generate_xcode_project.py --check
+            python3 ../bridge/scripts/ebook_public_contract.py source
+          fi
           bash -n ../bridge/scripts/ebook_public_release.sh
           python3 ../bridge/scripts/test_ebook_public_release.py
           swiftc -typecheck ../bridge/scripts/ebook_public_status.swift
@@ -63,6 +82,16 @@ jobs:
           xcodebuild -version
           major=$(xcodebuild -version | awk '/^Xcode / {split($2, parts, "."); print parts[1]}')
           test "$major" -ge 26
+      - name: Sign and verify the source XCFramework
+        if: inputs.source_runtime && inputs.source_sdk_certificate_sha1 != ''
+        working-directory: reader
+        env:
+          EBOOK_SDK_P12_BASE64: ${{ secrets.EBOOK_SDK_P12_BASE64 }}
+          EBOOK_SDK_P12_PASSWORD: ${{ secrets.EBOOK_SDK_P12_PASSWORD }}
+        run: |
+          python3 ../bridge/scripts/ebook_sign_source_sdk.py \
+            --source-package .local-test-data/s02b/source-runtime \
+            --evidence build/owner-release/sdk-origin-signature.json
       - name: Prepare public 1.0 archives without Apple credentials
         if: inputs.operation == 'prepare-only'
         working-directory: reader

@@ -7,7 +7,17 @@ umask 077
 operation="${EBOOK_PUBLIC_OPERATION:-prepare-only}"
 case "$operation" in prepare-only|upload|status-only|owner-group) ;; *) echo EBOOK_PUBLIC_INVALID_OPERATION; exit 2 ;; esac
 [[ "${EBOOK_EXPECTED_VERSION:-}" == 1.0 ]] || { echo EBOOK_PUBLIC_VERSION_REQUIRED; exit 2; }
-python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_public_contract.py" source
+python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_source_runtime_prepare.py" guard
+if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
+  python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_source_runtime_prepare.py" verify
+  if [[ -n "${EBOOK_SDK_EXPECTED_CERT_SHA1:-}" ]]; then
+    python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_sign_source_sdk.py" --verify-only \
+      --source-package .local-test-data/s02b/source-runtime \
+      --evidence build/owner-release/sdk-origin-signature-readback.json
+  fi
+else
+  python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_public_contract.py" source
+fi
 build_number="${GITHUB_RUN_NUMBER:?}.${GITHUB_RUN_ATTEMPT:?}"
 [[ "$build_number" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]] || { echo EBOOK_PUBLIC_INVALID_BUILD; exit 2; }
 if [[ "$operation" == status-only || "$operation" == owner-group ]]; then
@@ -91,12 +101,23 @@ python3 scripts/verify_localization_bundle.py \
   --app "$archive_path/Products/Applications/eBOOK.app" \
   --expected-version 1.0 --expected-build "$build_number" \
   --output "$evidence_dir/localization-archive.json"
-python3 tools/suxin/scripts/audit_sdk_privacy.py \
-  --app "$archive_path/Products/Applications/eBOOK.app" --link-map "$link_map" \
-  --runtime-archive .local-test-data/s02b/downloads/onnxruntime-ios-1.28.2.zip \
-  --output "$evidence_dir/sdk-archive.json"
+if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
+  python3 tools/suxin/scripts/audit_source_runtime.py \
+    --app "$archive_path/Products/Applications/eBOOK.app" --link-map "$link_map" \
+    --source-package .local-test-data/s02b/source-runtime \
+    --output "$evidence_dir/sdk-source-archive.json"
+else
+  python3 tools/suxin/scripts/audit_sdk_privacy.py \
+    --app "$archive_path/Products/Applications/eBOOK.app" --link-map "$link_map" \
+    --runtime-archive .local-test-data/s02b/downloads/onnxruntime-ios-1.28.2.zip \
+    --output "$evidence_dir/sdk-archive.json"
+fi
 if [[ "$operation" == prepare-only ]]; then
-  echo "EBOOK_PUBLIC_PREPARED_NO_SIGNING_NO_UPLOAD version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
+  if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
+    echo "EBOOK_SOURCE_RUNTIME_PREPARED_UNSIGNED_APP_NO_UPLOAD version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
+  else
+    echo "EBOOK_PUBLIC_PREPARED_NO_SIGNING_NO_UPLOAD version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
+  fi
   exit 0
 fi
 
@@ -119,10 +140,17 @@ assert len(ipas) == 1
 print(ipas[0])
 PY
 )
-python3 tools/suxin/scripts/audit_sdk_privacy.py \
-  --ipa "$ipa" --link-map "$link_map" --reference "$evidence_dir/sdk-archive.json" \
-  --runtime-archive .local-test-data/s02b/downloads/onnxruntime-ios-1.28.2.zip \
-  --output "$evidence_dir/sdk-signed-ipa.json"
+if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
+  python3 tools/suxin/scripts/audit_source_runtime.py \
+    --ipa "$ipa" --link-map "$link_map" --reference "$evidence_dir/sdk-source-archive.json" \
+    --source-package .local-test-data/s02b/source-runtime \
+    --output "$evidence_dir/sdk-source-signed-ipa.json"
+else
+  python3 tools/suxin/scripts/audit_sdk_privacy.py \
+    --ipa "$ipa" --link-map "$link_map" --reference "$evidence_dir/sdk-archive.json" \
+    --runtime-archive .local-test-data/s02b/downloads/onnxruntime-ios-1.28.2.zip \
+    --output "$evidence_dir/sdk-signed-ipa.json"
+fi
 # This exact IPA was genuinely signed, verified, hashed and validated above.
 private_command upload xcrun altool --upload-app --file "$ipa" --type ios \
   --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" --output-format json

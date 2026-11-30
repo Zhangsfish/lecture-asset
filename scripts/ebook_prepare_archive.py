@@ -57,6 +57,9 @@ framework_info = plistlib.loads((framework / 'Info.plist').read_bytes())
 if framework_info.get('CFBundleIdentifier') != 'com.microsoft.onnxruntime' or framework_info.get('CFBundleExecutable') != 'onnxruntime':
     raise ValueError('Unexpected embedded framework')
 allowed = {'Info.plist', 'onnxruntime', '_CodeSignature/CodeResources'}
+if os.environ.get('EBOOK_SOURCE_RUNTIME') == 'true':
+    from ebook_source_runtime_prepare import source_framework_resources
+    allowed |= source_framework_resources(Path.cwd(), app, framework)
 files = [path for path in framework.rglob('*') if path.is_file()]
 if any(path.is_symlink() for path in framework.rglob('*')) or {path.relative_to(framework).as_posix() for path in files} - allowed:
     print('EBOOK_ARCHIVE_FRAMEWORK_HAS_UNVERIFIED_RESOURCES_NO_REMOVAL')
