@@ -3,9 +3,9 @@
 
 Secrets: EBOOK_SDK_P12_BASE64, EBOOK_SDK_P12_PASSWORD. Public pins:
 EBOOK_SDK_EXPECTED_TEAM_ID, EBOOK_SDK_EXPECTED_CERT_SHA1.
-No certificate creation, App signing, upload, production search-list changes,
-or raw subprocess output. A diagnostic-only keychain retry saves and restores
-the original search list. Source receipt stays unchanged; evidence is separate.
+No certificate creation, App signing, upload, permanent keychain changes or raw
+subprocess output. Signing temporarily registers the isolated keychain and
+restores the exact original search list. Source receipt and payload stay unchanged.
 """
 from __future__ import annotations
 
@@ -307,19 +307,24 @@ def sign(package, environ):
     framework = package.resolve() / 'onnxruntime.xcframework'
     require(not (framework / '_CodeSignature').exists(), 'SOURCE_SDK_ALREADY_SIGNED')
     with isolated_signing_identity(environ) as (team, identity, keychain, temporary):
-        sign_framework(framework, identity, keychain)
-        evidence = verify_signed(package, team, identity, temporary)
-        require(before == {k: evidence[k] for k in before}, 'SDK_SIGNING_CHANGED_SOURCE_PAYLOAD')
+        # This exact registered-search-list command passed the real diagnostic
+        # probe. The expected SHA1 still selects one identity; actual signature
+        # leaf, Apple anchor, Team and timestamp are independently read back.
+        with temporary_signing_search_list(keychain) as search_context:
+            sign_framework(framework, identity, None)
+            evidence = verify_signed(package, team, identity, temporary)
+            require(before == {k: evidence[k] for k in before}, 'SDK_SIGNING_CHANGED_SOURCE_PAYLOAD')
     return {**evidence, 'operation': 'SIGN', 'private_key_material': 'REMOVED_AFTER_SIGNING',
-            'temporary_keychain_cleanup': 'VERIFIED_REMOVED'}
+            'temporary_keychain_cleanup': 'VERIFIED_REMOVED',
+            'identity_lookup': 'EXACT_SHA1_VIA_TEMPORARY_SEARCH_LIST', 'search_list_context': search_context}
 
 
 @contextmanager
-def diagnostic_search_list(keychain):
-    """Probe-only opt-in: save and restore exact user search-list paths privately."""
-    original = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_READ').decode())
+def temporary_signing_search_list(keychain):
+    """Temporarily register the isolated keychain, preserving paths/order privately."""
+    original = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'SDK_SEARCH_LIST_READ').decode())
     require(0 < len(original) <= 32 and all(PurePosixPath(p).is_absolute() and '\0' not in p for p in original),
-            'PROBE_SEARCH_LIST_SHAPE')
+            'SDK_SEARCH_LIST_SHAPE')
     canonical = lambda paths: [os.path.realpath(p) for p in paths]
     target = os.path.realpath(str(keychain))
     original_canonical = canonical(original)
@@ -328,13 +333,13 @@ def diagnostic_search_list(keychain):
                'registered_keychain_count': 0, 'temporary_keychain_registered': False,
                'requested_canonical_list_matches': False, 'original_search_list_restored': False}
     try:
-        run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *updated], 'PROBE_SEARCH_LIST_SET')
-        actual = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_CONFIRM').decode())
+        run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *updated], 'SDK_SEARCH_LIST_SET')
+        actual = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'SDK_SEARCH_LIST_CONFIRM').decode())
         actual_canonical = canonical(actual)
         context.update({'registered_keychain_count': len(actual), 'temporary_keychain_registered': target in actual_canonical,
                         'requested_canonical_list_matches': actual_canonical == canonical(updated)})
         require(context['temporary_keychain_registered'] and context['requested_canonical_list_matches'],
-                'PROBE_SEARCH_LIST_SET_MISMATCH')
+                'SDK_SEARCH_LIST_SET_MISMATCH')
         yield context
     except SigningError as error:
         error.diagnostic['search_list_context'] = context
@@ -343,10 +348,10 @@ def diagnostic_search_list(keychain):
         try:
             # Send the exact original paths/order back to security. Compare its
             # readback canonically because macOS normalizes /private/var aliases.
-            run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *original], 'PROBE_SEARCH_LIST_RESTORE')
-            restored = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'PROBE_SEARCH_LIST_RECHECK').decode())
+            run(['/usr/bin/security', 'list-keychains', '-d', 'user', '-s', *original], 'SDK_SEARCH_LIST_RESTORE')
+            restored = shlex.split(run(['/usr/bin/security', 'list-keychains', '-d', 'user'], 'SDK_SEARCH_LIST_RECHECK').decode())
             context['original_search_list_restored'] = canonical(restored) == original_canonical
-            require(context['original_search_list_restored'], 'PROBE_SEARCH_LIST_RESTORE_MISMATCH')
+            require(context['original_search_list_restored'], 'SDK_SEARCH_LIST_RESTORE_MISMATCH')
         except SigningError as error:
             error.diagnostic['search_list_context'] = context
             raise
@@ -368,7 +373,7 @@ def probe_only(environ):
             try:
                 with isolated_signing_identity(environ) as (team, identity, keychain, temporary):
                     if index == 2:
-                        with diagnostic_search_list(keychain) as search_context:
+                        with temporary_signing_search_list(keychain) as search_context:
                             # The diagnostic retry uses Apple's documented
                             # search-list identity lookup, still with exact SHA1.
                             sign_framework(framework, identity, None)

@@ -89,8 +89,15 @@ class SDKSigningTests(unittest.TestCase):
 
     def test_sign_failure_still_deletes_isolated_keychain(self):
         calls = []
+        original = ['/Users/SYNTHETIC/login.keychain-db']
+        search_list = original.copy()
         def fake_run(args, code, **_kwargs):
             calls.append((args, code))
+            if 'list-keychains' in args:
+                if '-s' in args:
+                    search_list[:] = args[args.index('-s') + 1:]
+                    return b''
+                return ' '.join(json.dumps(p) for p in search_list).encode()
             if code == 'PKCS12_DECRYPT_OR_FORMAT':
                 return b'MAC: synthetic\nShrouded Keybag: synthetic\n'
             if code == 'IDENTITY_READBACK':
@@ -102,9 +109,12 @@ class SDKSigningTests(unittest.TestCase):
             with self.assertRaisesRegex(sdk.SigningError, 'SYNTHETIC_SIGN_FAILURE'):
                 sdk.sign(self.package, self.env)
         self.assertEqual(calls[-1][1], 'KEYCHAIN_CLEANUP')
-        self.assertFalse(any('list-keychains' in args or 'default-keychain' in args for args, _ in calls))
+        self.assertEqual(search_list, original)
+        self.assertFalse(any('default-keychain' in args for args, _ in calls))
+        self.assertLess(next(i for i, (_, code) in enumerate(calls) if code == 'SDK_SEARCH_LIST_RECHECK'), len(calls) - 1)
         command = next(args for args, code in calls if code == 'SDK_CODESIGN')
         self.assertIn('--timestamp', command)
+        self.assertNotIn('--keychain', command)
         self.assertNotIn('--deep', command)
 
     def test_verify_only_requires_no_secret_or_import(self):
@@ -136,8 +146,15 @@ class SDKSigningTests(unittest.TestCase):
         identity = hashlib.sha1(leaf_bytes).hexdigest().upper()
         env = {**self.env, 'EBOOK_SDK_EXPECTED_CERT_SHA1': identity}
         calls = []
-        def fake_run(_args, code, **kwargs):
+        original = ['/Users/SYNTHETIC/login.keychain-db']
+        search_list = original.copy()
+        def fake_run(args, code, **kwargs):
             calls.append(code)
+            if 'list-keychains' in args:
+                if '-s' in args:
+                    search_list[:] = args[args.index('-s') + 1:]
+                    return b''
+                return ' '.join(json.dumps(p) for p in search_list).encode()
             if code == 'PKCS12_DECRYPT_OR_FORMAT':
                 return b'MAC: synthetic\nShrouded Keybag: synthetic\n'
             if code == 'IDENTITY_READBACK':
@@ -160,6 +177,10 @@ class SDKSigningTests(unittest.TestCase):
         self.assertEqual(verified['signer_certificate_sha256'], hashlib.sha256(leaf_bytes).hexdigest())
         self.assertEqual(result['source_receipt_sha256'], verified['source_receipt_sha256'])
         self.assertEqual(result['temporary_keychain_cleanup'], 'VERIFIED_REMOVED')
+        self.assertEqual(result['identity_lookup'], 'EXACT_SHA1_VIA_TEMPORARY_SEARCH_LIST')
+        self.assertTrue(result['search_list_context']['temporary_keychain_registered'])
+        self.assertTrue(result['search_list_context']['original_search_list_restored'])
+        self.assertEqual(search_list, original)
         self.assertEqual(calls.count('KEYCHAIN_IMPORT'), 1)
         serialized = json.dumps(result)
         self.assertNotIn(env['EBOOK_SDK_P12_PASSWORD'], serialized)
@@ -198,7 +219,7 @@ class SDKSigningTests(unittest.TestCase):
             return ('\n'.join('"' + p + '"' for p in state)).encode()
         with patch.object(sdk, 'run', fake_run):
             with self.assertRaisesRegex(sdk.SigningError, 'SYNTHETIC_OPERATION'):
-                with sdk.diagnostic_search_list(PurePosixPath('/private/tmp/SYNTHETIC.keychain-db')):
+                with sdk.temporary_signing_search_list(PurePosixPath('/private/tmp/SYNTHETIC.keychain-db')):
                     self.assertEqual(state[0], '/private/tmp/SYNTHETIC.keychain-db')
                     raise sdk.SigningError('SYNTHETIC_OPERATION')
         self.assertEqual(state, original)
@@ -220,7 +241,7 @@ class SDKSigningTests(unittest.TestCase):
                 raise sdk.SigningError('SDK_CODESIGN', sdk.signing_failure(b'errSecInternalComponent', 1))
         with patch.object(sdk.platform, 'system', return_value='Darwin'), \
                 patch.object(probe, 'build_sample', return_value=(sample, {'native_build': 'SYNTHETIC_NOT_EXECUTED'})), \
-                patch.object(sdk, 'isolated_signing_identity', identity), patch.object(sdk, 'diagnostic_search_list', search), \
+                patch.object(sdk, 'isolated_signing_identity', identity), patch.object(sdk, 'temporary_signing_search_list', search), \
                 patch.object(sdk, 'sign_framework', attempt), patch.object(sdk, 'verify_framework_signature', return_value={}):
             result = sdk.probe_only(self.env)
         self.assertEqual(len(calls), 2)
@@ -243,7 +264,7 @@ class SDKSigningTests(unittest.TestCase):
                 return b''
             return ('\n'.join('"' + p + '"' for p in state)).encode()
         with patch.object(sdk, 'run', fake_run), patch.object(sdk.os.path, 'realpath', side_effect=canonical):
-            with sdk.diagnostic_search_list(PurePosixPath('/var/SYNTHETIC/temp.keychain-db')) as evidence:
+            with sdk.temporary_signing_search_list(PurePosixPath('/var/SYNTHETIC/temp.keychain-db')) as evidence:
                 self.assertTrue(evidence['temporary_keychain_registered'])
                 self.assertTrue(evidence['requested_canonical_list_matches'])
             self.assertTrue(evidence['original_search_list_restored'])
@@ -255,11 +276,11 @@ class SDKSigningTests(unittest.TestCase):
         with patch.object(sdk, 'run', return_value=b'') as operation:
             sdk.sign_framework(Path('DIAGNOSTIC.xcframework'), 'A' * 40, None)
             diagnostic = operation.call_args.args[0]
-            sdk.sign_framework(Path('PRODUCTION.xcframework'), 'A' * 40, Path('ISOLATED.keychain-db'))
-            production = operation.call_args.args[0]
+            sdk.sign_framework(Path('CONTROL.xcframework'), 'A' * 40, Path('ISOLATED.keychain-db'))
+            explicit_control = operation.call_args.args[0]
         self.assertEqual(diagnostic[:4], ['/usr/bin/codesign', '--timestamp', '--sign', 'A' * 40])
         self.assertNotIn('--keychain', diagnostic)
-        self.assertIn('--keychain', production)
+        self.assertIn('--keychain', explicit_control)
 
     def test_probe_does_not_retry_bundle_failure_as_keychain_problem(self):
         import ebook_sdk_sign_probe as probe
