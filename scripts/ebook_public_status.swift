@@ -1,4 +1,4 @@
-// GET-only exact eBOOK public-build readback. No group or review mutations.
+// Exact eBOOK build readback and explicit delivery to the existing owner group.
 import CryptoKit
 import Foundation
 
@@ -22,12 +22,7 @@ func bearer(_ key: P256.Signing.PrivateKey, _ keyID: String, _ issuer: String) t
     return text + "." + base64URL(try key.signature(for: Data(text.utf8)).rawRepresentation)
 }
 
-func get(_ path: String, _ queries: [URLQueryItem], _ token: String) throws -> [String: Any] {
-    var url = URLComponents(string: "https://api.appstoreconnect.apple.com/v1/" + path)!
-    url.queryItems = queries
-    var request = URLRequest(url: url.url!)
-    request.timeoutInterval = 30
-    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+func send(_ request: URLRequest, expecting status: Int) throws -> Data? {
     let semaphore = DispatchSemaphore(value: 0)
     var responseData: Data?
     var response: URLResponse?
@@ -37,12 +32,81 @@ func get(_ path: String, _ queries: [URLQueryItem], _ token: String) throws -> [
     }.resume()
     guard semaphore.wait(timeout: .now() + 35) == .success, requestError == nil,
           let http = response as? HTTPURLResponse else { throw PublicAPIError(code: "NETWORK_OR_TIMEOUT") }
-    guard http.statusCode == 200 else { throw PublicAPIError(code: "HTTP_" + String(http.statusCode)) }
-    guard let data = responseData,
+    guard http.statusCode == status else { throw PublicAPIError(code: "HTTP_" + String(http.statusCode)) }
+    return responseData
+}
+
+func get(_ path: String, _ queries: [URLQueryItem], _ token: String) throws -> [String: Any] {
+    var url = URLComponents(string: "https://api.appstoreconnect.apple.com/v1/" + path)!
+    url.queryItems = queries
+    var request = URLRequest(url: url.url!)
+    request.timeoutInterval = 30
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    guard let data = try send(request, expecting: 200),
           let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
         throw PublicAPIError(code: "RESPONSE_SHAPE")
     }
     return json
+}
+
+func existingOwnerGroup(_ response: [String: Any], _ groupID: String) throws {
+    let groups = (response["data"] as? [[String: Any]] ?? []).filter { $0["id"] as? String == groupID }
+    let settings = groups.first?["attributes"] as? [String: Any]
+    try require(groups.count == 1 && groups.first?["type"] as? String == "betaGroups"
+        && settings?["name"] as? String == "Owner iPhone"
+        && settings?["isInternalGroup"] as? Bool == true
+        && settings?["hasAccessToAllBuilds"] as? Bool == false
+        && settings?["publicLinkEnabled"] as? Bool != true, "OWNER_GROUP_NOT_VERIFIED")
+}
+
+func ownerGroupContainsBuild(_ response: [String: Any], _ buildID: String) throws -> Bool {
+    guard let links = response["data"] as? [[String: Any]],
+          links.allSatisfy({ $0["type"] as? String == "builds" && $0["id"] as? String != nil }) else {
+        throw PublicAPIError(code: "OWNER_GROUP_BUILD_LINKS_UNCONFIRMED")
+    }
+    if links.contains(where: { $0["id"] as? String == buildID }) { return true }
+    try require((response["links"] as? [String: Any])?["next"] as? String == nil, "OWNER_GROUP_BUILD_LINKS_INCOMPLETE")
+    return false
+}
+
+func deliverToOwner(_ buildID: String, _ appID: String, _ groupID: String, token: () throws -> String) throws {
+    try require(UUID(uuidString: buildID) != nil && UUID(uuidString: groupID) != nil, "OWNER_DELIVERY_RESOURCE_ID")
+    let page = [URLQueryItem(name: "limit", value: "200")]
+    try existingOwnerGroup(get("apps/" + appID + "/betaGroups", page, token()), groupID)
+    let path = "betaGroups/" + groupID + "/relationships/builds"
+    let linked = try ownerGroupContainsBuild(get(path, page, token()), buildID)
+    let stateQuery = [URLQueryItem(name: "filter[build]", value: buildID),
+                      URLQueryItem(name: "fields[buildBetaDetails]", value: "internalBuildState"),
+                      URLQueryItem(name: "limit", value: "2")]
+    func internalState() throws -> String {
+        let result = try get("buildBetaDetails", stateQuery, token())
+        guard let details = result["data"] as? [[String: Any]], details.count == 1,
+              let attr = details.first?["attributes"] as? [String: Any],
+              let state = attr["internalBuildState"] as? String else {
+            throw PublicAPIError(code: "OWNER_BUILD_STATE_UNCONFIRMED")
+        }
+        return state
+    }
+    let before = try internalState()
+    try require(["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].contains(before), "OWNER_BUILD_NOT_READY")
+    if !linked {
+        var request = URLRequest(url: URL(string: "https://api.appstoreconnect.apple.com/v1/" + path)!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("Bearer " + (try token()), forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["data": [["type": "builds", "id": buildID]]])
+        do { _ = try send(request, expecting: 204) }
+        catch let error as PublicAPIError where ["HTTP_409", "NETWORK_OR_TIMEOUT"].contains(error.code) {
+            guard try ownerGroupContainsBuild(get(path, page, token()), buildID) else { throw error }
+        }
+    }
+    for attempt in 0..<12 {
+        if try ownerGroupContainsBuild(get(path, page, token()), buildID),
+           try internalState() == "IN_BETA_TESTING" { return }
+        if attempt < 11 { Thread.sleep(forTimeInterval: 10) }
+    }
+    throw PublicAPIError(code: "OWNER_INSTALLABILITY_NOT_VERIFIED")
 }
 
 func publicBuildContract(_ response: [String: Any], _ buildNumber: String) throws -> Bool {
@@ -103,13 +167,28 @@ func selfTest() throws {
     do { _ = try publicBuildContract(["data": [["attributes": attributes]]], "1.1") }
     catch { rejected += 1 }
     try require(rejected == 8, "SELF_TEST_INVALID_ACCEPTED")
-    print("EBOOK_PUBLIC_STATUS_SELF_TEST_PASS negative_cases=8 synthetic_only=true")
+    var groupSettings: [String: Any] = ["name": "Owner iPhone", "isInternalGroup": true,
+        "hasAccessToAllBuilds": false, "publicLinkEnabled": false]
+    func groupEnvelope() -> [String: Any] {
+        ["data": [["type": "betaGroups", "id": "synthetic-owner", "attributes": groupSettings]]]
+    }
+    try existingOwnerGroup(groupEnvelope(), "synthetic-owner")
+    groupSettings["isInternalGroup"] = false
+    do {
+        try existingOwnerGroup(groupEnvelope(), "synthetic-owner")
+        throw PublicAPIError(code: "SELF_TEST_EXTERNAL_GROUP_ACCEPTED")
+    } catch let error as PublicAPIError where error.code == "OWNER_GROUP_NOT_VERIFIED" { }
+    let linkage = ["data": [["type": "builds", "id": "synthetic-build"]]]
+    let linked = try ownerGroupContainsBuild(linkage, "synthetic-build")
+    let wrongLink = try ownerGroupContainsBuild(linkage, "other-build")
+    try require(linked && !wrongLink, "SELF_TEST_BUILD_LINK_MISMATCH")
+    print("EBOOK_PUBLIC_STATUS_SELF_TEST_PASS negative_cases=8 synthetic_only=true owner_group_contract=true")
 }
 
 let args = CommandLine.arguments
 do {
     if args.count == 2 && args[1] == "--self-test" { try selfTest(); exit(0) }
-    guard args.count == 4, ["preflight", "once", "poll"].contains(args[3]),
+    guard args.count == 4, ["preflight", "once", "poll", "owner-poll"].contains(args[3]),
           args[2].range(of: #"^[1-9][0-9]*\.[1-9][0-9]*$"#, options: .regularExpression) != nil,
           let keyID = ProcessInfo.processInfo.environment["APP_STORE_CONNECT_KEY_ID"],
           let issuer = ProcessInfo.processInfo.environment["APP_STORE_CONNECT_ISSUER_ID"] else {
@@ -120,7 +199,8 @@ do {
                                URLQueryItem(name: "limit", value: "2")], try bearer(key, keyID, issuer))
     guard let items = apps["data"] as? [[String: Any]], items.count == 1,
           let appID = items[0]["id"] as? String else { throw PublicAPIError(code: "APP_NOT_UNIQUE") }
-    let attempts = args[3] == "poll" ? 40 : 1
+    let ownerDelivery = args[3] == "owner-poll"
+    let attempts = ["poll", "owner-poll"].contains(args[3]) ? 40 : 1
     for attempt in 0..<attempts {
         let response = try get("builds", [URLQueryItem(name: "filter[app]", value: appID),
             URLQueryItem(name: "filter[version]", value: args[2]),
@@ -136,6 +216,17 @@ do {
             print("EBOOK_PUBLIC_ASC_VALID_APP_STORE_ELIGIBLE version=1.0 build=" + args[2]
                 + " queryDate=" + ISO8601DateFormatter().string(from: Date())
                 + " appReview=NOT_SUBMITTED_BY_THIS_WORKFLOW")
+            if ownerDelivery {
+                guard let build = (response["data"] as? [[String: Any]])?.first,
+                      let buildID = build["id"] as? String,
+                      let groupID = ProcessInfo.processInfo.environment["EBOOK_OWNER_GROUP_ID"] else {
+                    throw PublicAPIError(code: "OWNER_DELIVERY_CONFIGURATION")
+                }
+                try deliverToOwner(buildID, appID, groupID, token: { try bearer(key, keyID, issuer) })
+                print("EBOOK_OWNER_TESTFLIGHT_AVAILABLE version=1.0 build=" + args[2]
+                    + " group_association=verified internal_state=IN_BETA_TESTING queryDate="
+                    + ISO8601DateFormatter().string(from: Date()))
+            }
             exit(0)
         }
         if attempt + 1 < attempts { Thread.sleep(forTimeInterval: 30) }

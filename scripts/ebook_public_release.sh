@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Explicit eBOOK public distribution only. No review or storefront mutations.
+# eBOOK signing, build status, and explicit existing-group delivery.
 set -euo pipefail
 set +x
 umask 077
 
 operation="${EBOOK_PUBLIC_OPERATION:-prepare-only}"
-case "$operation" in prepare-only|upload|status-only) ;; *) echo EBOOK_PUBLIC_INVALID_OPERATION; exit 2 ;; esac
+case "$operation" in prepare-only|upload|status-only|owner-group) ;; *) echo EBOOK_PUBLIC_INVALID_OPERATION; exit 2 ;; esac
 [[ "${EBOOK_EXPECTED_VERSION:-}" == 1.0 ]] || { echo EBOOK_PUBLIC_VERSION_REQUIRED; exit 2; }
 python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_public_contract.py" source
 build_number="${GITHUB_RUN_NUMBER:?}.${GITHUB_RUN_ATTEMPT:?}"
 [[ "$build_number" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]] || { echo EBOOK_PUBLIC_INVALID_BUILD; exit 2; }
-if [[ "$operation" == status-only ]]; then
+if [[ "$operation" == status-only || "$operation" == owner-group ]]; then
   [[ "${EBOOK_RECHECK_BUILD:-}" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]] || { echo EBOOK_PUBLIC_RECHECK_BUILD_REQUIRED; exit 2; }
 fi
 
@@ -48,8 +48,10 @@ if [[ "$operation" != prepare-only ]]; then
   chmod 600 "$key_file"
   unset APP_STORE_CONNECT_PRIVATE_KEY
   export API_PRIVATE_KEYS_DIR="$private_dir"
-  if [[ "$operation" == status-only ]]; then
-    swift "$EBOOK_BRIDGE_SCRIPTS/ebook_public_status.swift" "$key_file" "$EBOOK_RECHECK_BUILD" poll
+  if [[ "$operation" == status-only || "$operation" == owner-group ]]; then
+    mode=poll
+    if [[ "$operation" == owner-group ]]; then mode=owner-poll; fi
+    swift "$EBOOK_BRIDGE_SCRIPTS/ebook_public_status.swift" "$key_file" "$EBOOK_RECHECK_BUILD" "$mode"
     exit $?
   fi
   # A previous accepted upload must never be re-exported/re-uploaded implicitly.

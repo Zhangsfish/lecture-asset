@@ -109,6 +109,7 @@ class PublicReleaseTests(unittest.TestCase):
         routed = (root / '.github/workflows/s00-testflight.yml').read_text(encoding='utf8')
         standalone = (root / '.github/workflows/ebook-public-release.yml').read_text(encoding='utf8')
         internal, public_job = routed.split('jobs:\n', 1)[1].split('  public-release:\n', 1)
+        public_job, owner_job = public_job.split('  owner-group:\n', 1)
         internal = internal.replace(
             "    if: github.event.repository.private == false && !startsWith(inputs.operation, 'public-')\n",
             '    if: github.event.repository.private == false\n', 1)
@@ -130,7 +131,13 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertNotIn('secrets.', early_steps)
         self.assertEqual(public_job.count('secrets.'), 3)
         self.assertIn('        default: prepare-only\n', routed)
-        self.assertIn('public-prepare, public-upload, public-status-only]', routed)
+        self.assertIn('public-prepare, public-upload, public-status-only, public-owner-group]', routed)
+        self.assertIn("inputs.operation == 'public-owner-group'", owner_job)
+        self.assertIn('EBOOK_PUBLIC_OPERATION: owner-group', owner_job)
+        self.assertNotIn('xcodebuild', owner_job)
+        self.assertNotIn('prepare_resources', owner_job)
+        owner_checks = owner_job.split('      - name: Verify exact Apple build and deliver to the existing internal group', 1)[0]
+        self.assertNotIn('secrets.', owner_checks)
 
 
 if __name__ == '__main__':

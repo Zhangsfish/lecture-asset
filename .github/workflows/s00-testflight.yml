@@ -6,14 +6,14 @@ on:
         description: Prepare only, or owner-authorized internal TestFlight upload
         required: true
         type: choice
-        options: [prepare-only, upload, inspect-export, status-only, public-prepare, public-upload, public-status-only]
+        options: [prepare-only, upload, inspect-export, status-only, public-prepare, public-upload, public-status-only, public-owner-group]
         default: prepare-only
       reader_sha:
         description: Public operations only; exact reviewed eBOOK source SHA (40 lowercase hexadecimal characters)
         required: false
         type: string
       recheck_build:
-        description: Actual existing build number for status-only or inspect-export
+        description: Exact existing build for status, export inspection, or owner group delivery
         required: false
         type: string
 permissions:
@@ -160,3 +160,44 @@ jobs:
           path: reader/build/owner-release/*.json
           if-no-files-found: ignore
           retention-days: 7
+  owner-group:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/codex/ebook-device-installation' && inputs.operation == 'public-owner-group'
+    runs-on: macos-26
+    timeout-minutes: 12
+    env:
+      EBOOK_TESTED_SHA: ${{ inputs.reader_sha }}
+      EBOOK_EXPECTED_VERSION: '1.0'
+      EBOOK_PUBLIC_OPERATION: owner-group
+      EBOOK_RECHECK_BUILD: ${{ inputs.recheck_build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: bridge
+          persist-credentials: false
+      - name: Check exact reader and existing build inputs before accessing Apple
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EBOOK_TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$EBOOK_RECHECK_BUILD" =~ ^[1-9][0-9]*\.[1-9][0-9]*$ ]]
+          python3 bridge/scripts/test_ebook_public_release.py
+          bash -n bridge/scripts/ebook_public_release.sh
+          swiftc -typecheck bridge/scripts/ebook_public_status.swift
+          swift bridge/scripts/ebook_public_status.swift --self-test
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Zhangsfish/eBOOK
+          ref: ${{ inputs.reader_sha }}
+          path: reader
+          persist-credentials: false
+      - name: Verify exact Apple build and deliver to the existing internal group
+        working-directory: reader
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          EBOOK_OWNER_GROUP_ID: b9f19916-d70f-4e6d-82e1-7d147f173336
+        run: |
+          export EBOOK_BRIDGE_SCRIPTS="$GITHUB_WORKSPACE/bridge/scripts"
+          bash "$EBOOK_BRIDGE_SCRIPTS/ebook_public_release.sh"
