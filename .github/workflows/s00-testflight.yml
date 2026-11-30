@@ -208,7 +208,7 @@ jobs:
           retention-days: 7
   owner-group:
     if: github.event.repository.private == false && github.ref == 'refs/heads/codex/ebook-device-installation' && inputs.operation == 'public-owner-group'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 12
     env:
       EBOOK_TESTED_SHA: ${{ inputs.reader_sha }}
