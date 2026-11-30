@@ -127,13 +127,16 @@ class PublicReleaseTests(unittest.TestCase):
             '${{ inputs.operation }}', 1).replace(
             "inputs.operation == 'public-prepare'", "inputs.operation == 'prepare-only'").replace(
             "inputs.operation == 'public-upload' || inputs.operation == 'public-status-only'",
-            "inputs.operation == 'upload' || inputs.operation == 'status-only'")
+            "inputs.operation == 'upload' || inputs.operation == 'status-only'").replace(
+            "inputs.source_runtime && inputs.operation == 'public-upload'",
+            "inputs.source_runtime && inputs.operation == 'upload'")
         self.assertEqual(normalized, standalone.split('jobs:\n', 1)[1])
         early_steps, signing_tail = public_job.split('      - name: Sign and verify the source XCFramework', 1)
         signing_step = signing_tail.split('      - name: Prepare public 1.0 archives', 1)[0]
         self.assertNotIn('secrets.', early_steps)
         self.assertEqual(signing_step.count('secrets.'), 2)
         self.assertIn('inputs.source_runtime && inputs.source_sdk_certificate_sha1', signing_step)
+        self.assertIn('ci_integration.py --scope formats --source-runtime', signing_step)
         self.assertEqual(public_job.count('secrets.'), 5)
         self.assertIn('        default: prepare-only\n', routed)
         self.assertIn('public-prepare, public-upload, public-status-only, public-owner-group, public-issue-certificate]', routed)

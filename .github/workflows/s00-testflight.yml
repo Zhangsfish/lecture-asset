@@ -168,6 +168,15 @@ jobs:
           python3 ../bridge/scripts/ebook_sign_source_sdk.py \
             --source-package .local-test-data/s02b/source-runtime \
             --evidence build/owner-release/sdk-origin-signature.json
+      - name: Run the signed SDK on the iOS simulator before upload
+        if: inputs.source_runtime && inputs.operation == 'public-upload'
+        working-directory: reader
+        env:
+          S02B_EXPECTED_RUNTIME: '26.5'
+        run: |
+          set -euo pipefail
+          python3 scripts/generate_long_gb18030_fixture.py
+          python3 tools/suxin/scripts/ci_integration.py --scope formats --source-runtime
       - name: Prepare public 1.0 archives without Apple credentials
         if: inputs.operation == 'public-prepare'
         working-directory: reader
@@ -190,7 +199,11 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ebook-owner-candidate-${{ inputs.reader_sha }}
-          path: reader/build/owner-release/*.json
+          path: |
+            reader/build/owner-release/*.json
+            reader/build/s02b-result.json
+            reader/build/s02b-method-coverage.json
+            reader/build/s02b-test.log
           if-no-files-found: ignore
           retention-days: 7
   owner-group:
