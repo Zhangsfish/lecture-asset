@@ -1,5 +1,5 @@
 #!/bin/bash
-# Disposable simulators only. No permission decisions, sharing or cleanup tests.
+# Fresh disposable simulators only. Real Photos prompt, no share completion or deletion.
 set -euo pipefail
 
 derived="$RUNNER_TEMP/PreviewDerived"
@@ -11,8 +11,9 @@ runtime=$(xcrun simctl list runtimes -j | python3 -c '
 import json, sys
 ios = [r for r in json.load(sys.stdin)["runtimes"] if r["name"].startswith("iOS") and r["isAvailable"]]
 print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
+build=$(python3 -c 'import json; print(json.load(open("scripts/internal-preview.json"))["build"])')
 base=(xcodebuild -project LectureAsset.xcodeproj -scheme LectureAsset -configuration Release
-      -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
+      -derivedDataPath "$derived" CURRENT_PROJECT_VERSION="$build" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES ENABLE_TESTABILITY=YES
       ONLY_ACTIVE_ARCH=YES -parallel-testing-enabled NO)
 device=
 dispose() {
@@ -43,11 +44,12 @@ for lang in en zh-hans; do
     xcrun simctl bootstatus "$device" -b
     xcrun simctl spawn "$device" defaults write NSGlobalDomain AppleLanguages -array "$language"
     xcrun simctl spawn "$device" defaults write NSGlobalDomain AppleLocale "$locale"
+    xcrun simctl shutdown "$device"
+    xcrun simctl boot "$device"
+    xcrun simctl bootstatus "$device" -b
     xcrun simctl ui "$device" appearance light
     xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
     xcrun simctl addmedia "$device" reports/S05/store-screenshots-01/fixtures/lecture-*.jpg
-    xcrun simctl install "$device" "$derived/Build/Products/Release-iphonesimulator/Lecture Asset.app"
-    xcrun simctl privacy "$device" grant photos com.zhangsfish.lectureasset
     result="$RUNNER_TEMP/preview-$lang.xcresult"
     attachments="$RUNNER_TEMP/preview-$lang-attachments"
     if ! "${base[@]}" -destination "$destination" -only-testing:"LectureAssetUITests/$test" \

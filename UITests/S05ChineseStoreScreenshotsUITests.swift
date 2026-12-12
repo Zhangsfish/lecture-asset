@@ -2,7 +2,7 @@ import XCTest
 
 /// Release UI captures on a fresh simulator, exclusively with fictional fixtures.
 /// No sharing completion, save confirmation, or destructive action is performed.
-final class S05ChineseStoreScreenshotsUITests: XCTestCase {
+final class S05ChineseStoreScreenshotsUITests: AppReviewPermissionUIBase {
     @MainActor
     func testChineseStoreScreensOnFictionalSlides() {
         captureChinese(preview: false)
@@ -16,34 +16,12 @@ final class S05ChineseStoreScreenshotsUITests: XCTestCase {
     @MainActor
     private func captureChinese(preview: Bool) {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launch()
-        if !preview && app.buttons["tutorial-skip"].waitForExistence(timeout: 15) {
-            app.buttons["tutorial-skip"].tap()
-        }
-        if !preview {
-            Thread.sleep(forTimeInterval: 2)
-            keep(app, "setup")
-        }
-        let allow = app.buttons["permission-allow"]
-        if !preview && allow.waitForExistence(timeout: 10) {
-            allow.tap()
-            Thread.sleep(forTimeInterval: 2)
-            keep(app, "permission-prompt")
-            let predicate = NSPredicate(format:
-                "(label CONTAINS[c] %@ OR label CONTAINS[c] %@) AND identifier != %@", "完全访问", "所有照片", "permission-allow")
-            let appFull = app.buttons.matching(predicate).firstMatch
-            let systemFull = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(predicate).firstMatch
-            // On current runtimes Photos permission can be hosted in the App,
-            // rather than as a SpringBoard Alert. Search actual button labels.
-            if appFull.waitForExistence(timeout: 10) {
-                appFull.tap()
-            } else {
-                XCTAssertTrue(systemFull.waitForExistence(timeout: 15))
-                systemFull.tap()
-            }
-        }
+        let app = launchGate(true)
+        if !preview { keep(app, "setup") }
+        let dialog = prompt(app)
+        if !preview { keep(app, "permission-prompt") }
+        fullChoice(dialog).tap()
+        XCTAssertTrue(app.collectionViews["photo-grid"].waitForExistence(timeout: 45))
         app.selectStoreFixturePages()
         keep(app, "selection")
         app.storeTarget("selection-confirm").tap()

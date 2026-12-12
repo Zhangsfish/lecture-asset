@@ -1,6 +1,6 @@
 import XCTest
 
-/// Real UI actions only. Simulator authorization belongs to the preview workflow.
+/// Real UI actions only. The same system permission helper is used as in the native permission matrix.
 @MainActor
 extension XCUIApplication {
     private func storeElement(_ identifier: String) -> XCUIElement {

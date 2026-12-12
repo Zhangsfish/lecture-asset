@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       preview_pair:
-        description: "Capture en + zh-Hans on preauthorized disposable simulators only"
+        description: "Capture en + zh-Hans on fresh disposable simulators with real Photos choices"
         type: boolean
         required: false
         default: false
@@ -22,7 +22,7 @@ permissions:
 jobs:
   capture:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +43,7 @@ jobs:
           test -n "$tool"
           chmod +x "$tool"
           echo "$(dirname "$tool")" >> "$GITHUB_PATH"
-      - name: Bilingual product previews on unsigned Release simulators
+      - name: Bilingual product previews on Release simulators
         if: inputs.preview_pair == true
         run: bash scripts/s05_preview_pair.sh
       - uses: actions/upload-artifact@v4
