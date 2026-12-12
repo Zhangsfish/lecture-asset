@@ -139,9 +139,9 @@ with tempfile.TemporaryDirectory(prefix='ebook-export-audit-', dir=os.environ['R
         certificate_audit.update({'chain_trust_exit': trust.returncode, 'chain_trust_errors': error_categories(trust),
             'leaf_present_in_profile': certificates[0].read_bytes() in profile.get('DeveloperCertificates', [])})
     candidate_resources = {}
-    if os.environ.get('EBOOK_EXPECTED_VERSION') == '1.0':
+    if os.environ.get('EBOOK_EXPECTED_VERSION') == '1.1':
         from verify_localization_bundle import validate_bundle
-        candidate_resources = validate_bundle(app, expected_version='1.0',
+        candidate_resources = validate_bundle(app, expected_version='1.1',
                                               expected_build=info['CFBundleVersion'])
     metadata = {
         'build': info['CFBundleVersion'], 'source_sha': os.environ['EBOOK_TESTED_SHA'],

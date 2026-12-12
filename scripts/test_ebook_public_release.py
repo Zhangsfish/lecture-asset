@@ -20,7 +20,7 @@ class PublicReleaseTests(unittest.TestCase):
     def setUp(self):
         self.team = 'SYNTHETIC1'
         self.info = {'CFBundleIdentifier': public.BUNDLE,
-                     'CFBundleShortVersionString': '1.0', 'CFBundleVersion': '1.1',
+                     'CFBundleShortVersionString': '1.1', 'CFBundleVersion': '1.1',
                      'ITSAppUsesNonExemptEncryption': False, 'MinimumOSVersion': '17.0'}
         self.entitlements = {'application-identifier': self.team + '.' + public.BUNDLE,
                              'com.apple.developer.team-identifier': self.team,
@@ -33,7 +33,8 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertEqual(options['destination'], 'export')
         self.assertIs(options['testFlightInternalTestingOnly'], False)
         public.metadata_contract(self.info, '1.1')
-        for key, value in [('CFBundleShortVersionString', '0.1.0'), ('CFBundleVersion', '2.1'),
+        for key, value in [('CFBundleShortVersionString', '0.1.0'), ('CFBundleShortVersionString', '1.0'),
+                           ('CFBundleVersion', '2.1'),
                            ('CFBundleIdentifier', 'com.zhangsfish.lectureasset'),
                            ('ITSAppUsesNonExemptEncryption', True)]:
             invalid = {**self.info, key: value}
@@ -51,7 +52,7 @@ class PublicReleaseTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(matches(self.info))
             self.assertTrue(matches({**self.info, 'CFBundleShortVersionString': '0.1.0'}))
-        with patch.dict(os.environ, {'EBOOK_EXPECTED_VERSION': '1.0'}):
+        with patch.dict(os.environ, {'EBOOK_EXPECTED_VERSION': '1.1'}):
             self.assertTrue(matches(self.info))
             self.assertFalse(matches({**self.info, 'CFBundleShortVersionString': '0.1.0'}))
             self.assertFalse(matches({**self.info, 'CFBundleIdentifier': 'wrong'}))
@@ -132,7 +133,7 @@ class PublicReleaseTests(unittest.TestCase):
             "inputs.source_runtime && inputs.operation == 'upload'")
         self.assertEqual(normalized, standalone.split('jobs:\n', 1)[1])
         early_steps, signing_tail = public_job.split('      - name: Sign and verify the source XCFramework', 1)
-        signing_step = signing_tail.split('      - name: Prepare public 1.0 archives', 1)[0]
+        signing_step = signing_tail.split('      - name: Prepare public 1.1 archives', 1)[0]
         self.assertNotIn('secrets.', early_steps)
         self.assertEqual(signing_step.count('secrets.'), 2)
         self.assertIn('inputs.source_runtime && inputs.source_sdk_certificate_sha1', signing_step)

@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 
 
-VERSION = '1.0'
+VERSION = '1.1'
 BUNDLE = 'com.zhangsfish.ebook'
 AGE_KEY = 'com.apple.developer.declared-age-range'
 AGE_TOKENS = (b'DeclaredAgeRange', b'AgeAssurance', b'AgeRangeService',

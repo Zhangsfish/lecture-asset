@@ -6,7 +6,7 @@ umask 077
 
 operation="${EBOOK_PUBLIC_OPERATION:-prepare-only}"
 case "$operation" in prepare-only|upload|status-only|owner-group) ;; *) echo EBOOK_PUBLIC_INVALID_OPERATION; exit 2 ;; esac
-[[ "${EBOOK_EXPECTED_VERSION:-}" == 1.0 ]] || { echo EBOOK_PUBLIC_VERSION_REQUIRED; exit 2; }
+[[ "${EBOOK_EXPECTED_VERSION:-}" == 1.1 ]] || { echo EBOOK_PUBLIC_VERSION_REQUIRED; exit 2; }
 python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_source_runtime_prepare.py" guard
 if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
   python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_source_runtime_prepare.py" verify
@@ -80,7 +80,7 @@ archive_release() {
     -archivePath "$destination" -derivedDataPath "$private_dir/DerivedData" \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
     LD_GENERATE_MAP_FILE="$generate_map" LD_MAP_FILE_PATH="$link_map" \
-    MARKETING_VERSION=1.0 CURRENT_PROJECT_VERSION="$build_number" archive
+    MARKETING_VERSION=1.1 CURRENT_PROJECT_VERSION="$build_number" archive
 }
 archive_release "$baseline_archive" NO
 [[ ! -e "$link_map" ]] || { echo EBOOK_PUBLIC_UNEXPECTED_BASELINE_MAP; exit 2; }
@@ -99,7 +99,7 @@ evidence_dir="$PWD/build/owner-release"
 mkdir -p "$evidence_dir"
 python3 scripts/verify_localization_bundle.py \
   --app "$archive_path/Products/Applications/eBOOK.app" \
-  --expected-version 1.0 --expected-build "$build_number" \
+  --expected-version 1.1 --expected-build "$build_number" \
   --output "$evidence_dir/localization-archive.json"
 if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
   python3 tools/suxin/scripts/audit_source_runtime.py \
@@ -114,9 +114,9 @@ else
 fi
 if [[ "$operation" == prepare-only ]]; then
   if [[ "${EBOOK_SOURCE_RUNTIME:-false}" == true ]]; then
-    echo "EBOOK_SOURCE_RUNTIME_PREPARED_UNSIGNED_APP_NO_UPLOAD version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
+    echo "EBOOK_SOURCE_RUNTIME_PREPARED_UNSIGNED_APP_NO_UPLOAD version=1.1 build=$build_number source_sha=$EBOOK_TESTED_SHA"
   else
-    echo "EBOOK_PUBLIC_PREPARED_NO_SIGNING_NO_UPLOAD version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
+    echo "EBOOK_PUBLIC_PREPARED_NO_SIGNING_NO_UPLOAD version=1.1 build=$build_number source_sha=$EBOOK_TESTED_SHA"
   fi
   exit 0
 fi
@@ -155,5 +155,5 @@ fi
 private_command upload xcrun altool --upload-app --file "$ipa" --type ios \
   --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" --output-format json
 python3 "$EBOOK_BRIDGE_SCRIPTS/ebook_public_contract.py" digest "$export_path" "$private_dir/verified-ipa.json"
-echo "EBOOK_PUBLIC_UPLOAD_ACCEPTED version=1.0 build=$build_number source_sha=$EBOOK_TESTED_SHA"
+echo "EBOOK_PUBLIC_UPLOAD_ACCEPTED version=1.1 build=$build_number source_sha=$EBOOK_TESTED_SHA"
 swift "$EBOOK_BRIDGE_SCRIPTS/ebook_public_status.swift" "$key_file" "$build_number" poll

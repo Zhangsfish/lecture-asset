@@ -34,10 +34,10 @@ jobs:
   public-release:
     if: github.event.repository.private == false
     runs-on: macos-26
-    timeout-minutes: ${{ inputs.source_runtime && 120 || 60 }}
+    timeout-minutes: ${{ inputs.source_runtime && 180 || 60 }}
     env:
       EBOOK_TESTED_SHA: ${{ inputs.reader_sha }}
-      EBOOK_EXPECTED_VERSION: '1.0'
+      EBOOK_EXPECTED_VERSION: '1.1'
       EBOOK_PUBLIC_OPERATION: ${{ inputs.operation }}
       EBOOK_RECHECK_BUILD: ${{ inputs.recheck_build }}
       EBOOK_SOURCE_RUNTIME: ${{ inputs.source_runtime && 'true' || 'false' }}
@@ -101,7 +101,7 @@ jobs:
           set -euo pipefail
           python3 scripts/generate_long_gb18030_fixture.py
           python3 tools/suxin/scripts/ci_integration.py --scope formats --source-runtime
-      - name: Prepare public 1.0 archives without Apple credentials
+      - name: Prepare public 1.1 archives without Apple credentials
         if: inputs.operation == 'prepare-only'
         working-directory: reader
         run: |

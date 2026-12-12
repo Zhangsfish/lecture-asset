@@ -130,7 +130,7 @@ func publicBuildContract(_ response: [String: Any], _ buildNumber: String) throw
     let versions = included.filter { $0["type"] as? String == "preReleaseVersions" && $0["id"] as? String == versionID }
     try require(versionID != nil && versions.count == 1, "MARKETING_VERSION_RELATIONSHIP_MISSING")
     let version = versions.first?["attributes"] as? [String: Any]
-    try require(version?["version"] as? String == "1.0" && version?["platform"] as? String == "IOS",
+    try require(version?["version"] as? String == "1.1" && version?["platform"] as? String == "IOS",
                 "MARKETING_VERSION_OR_PLATFORM_MISMATCH")
     try require(attributes["expired"] as? Bool == false, "BUILD_EXPIRED_OR_UNCONFIRMED")
     try require(attributes["minOsVersion"] as? String == "17.0", "MIN_OS_MISMATCH")
@@ -144,7 +144,7 @@ func selfTest() throws {
         "minOsVersion": "17.0", "usesNonExemptEncryption": false]
     let relation: [String: Any] = ["preReleaseVersion": ["data": ["id": "synthetic-version"]]]
     let version: [String: Any] = ["type": "preReleaseVersions", "id": "synthetic-version",
-        "attributes": ["version": "1.0", "platform": "IOS"]]
+        "attributes": ["version": "1.1", "platform": "IOS"]]
     func envelope(_ a: [String: Any], _ v: [String: Any]) -> [String: Any] {
         ["data": [["attributes": a, "relationships": relation]], "included": [v]]
     }
@@ -213,7 +213,7 @@ do {
             print("EBOOK_PUBLIC_BUILD_UNUSED build=" + args[2]); exit(0)
         }
         if try publicBuildContract(response, args[2]) {
-            print("EBOOK_PUBLIC_ASC_VALID_APP_STORE_ELIGIBLE version=1.0 build=" + args[2]
+            print("EBOOK_PUBLIC_ASC_VALID_APP_STORE_ELIGIBLE version=1.1 build=" + args[2]
                 + " queryDate=" + ISO8601DateFormatter().string(from: Date())
                 + " appReview=NOT_SUBMITTED_BY_THIS_WORKFLOW")
             if ownerDelivery {
@@ -223,7 +223,7 @@ do {
                     throw PublicAPIError(code: "OWNER_DELIVERY_CONFIGURATION")
                 }
                 try deliverToOwner(buildID, appID, groupID, token: { try bearer(key, keyID, issuer) })
-                print("EBOOK_OWNER_TESTFLIGHT_AVAILABLE version=1.0 build=" + args[2]
+                print("EBOOK_OWNER_TESTFLIGHT_AVAILABLE version=1.1 build=" + args[2]
                     + " group_association=verified internal_state=IN_BETA_TESTING queryDate="
                     + ISO8601DateFormatter().string(from: Date()))
             }
