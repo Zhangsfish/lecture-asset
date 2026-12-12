@@ -9,6 +9,12 @@ on:
       - reports/S05/store-screenshots-01/fixtures/**
       - reports/S05/store-screenshots-01/scripts/export_captures.py
   workflow_dispatch:
+    inputs:
+      preview_pair:
+        description: "Capture en + zh-Hans on preauthorized disposable simulators only"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -37,7 +43,21 @@ jobs:
           test -n "$tool"
           chmod +x "$tool"
           echo "$(dirname "$tool")" >> "$GITHUB_PATH"
+      - name: Bilingual product previews on unsigned Release simulators
+        if: inputs.preview_pair == true
+        run: bash scripts/s05_preview_pair.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.preview_pair == true
+        with:
+          name: s05-release-preview-pair
+          path: |
+            ${{ runner.temp }}/release-preview/*/*.png
+            ${{ runner.temp }}/release-preview/*/SHA256SUMS
+            ${{ runner.temp }}/release-preview/SOURCE_SHA
+          if-no-files-found: error
+          retention-days: 14
       - name: Fresh synthetic English Release capture
+        if: inputs.preview_pair != true
         run: |
           set -euo pipefail
           xcodegen generate --spec project.yml
@@ -67,7 +87,7 @@ jobs:
           python3 scripts/check_localization.py --output "$RUNNER_TEMP/store-evidence/string-audit.json"
           xcrun simctl shutdown "$device"
       - name: Export only safe screenshot evidence
-        if: always()
+        if: always() && inputs.preview_pair != true
         run: |
           set -euo pipefail
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/StoreCaptures.xcresult" --output-path "$RUNNER_TEMP/store-attachments"
@@ -76,7 +96,7 @@ jobs:
           fi
           python3 reports/S05/store-screenshots-01/scripts/export_captures.py "$RUNNER_TEMP/store-attachments" "$RUNNER_TEMP/store-evidence" "$RUNNER_TEMP/store-confirmation-attachments"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.preview_pair != true
         with:
           name: s05-store-english-safe-captures
           path: ${{ runner.temp }}/store-evidence/

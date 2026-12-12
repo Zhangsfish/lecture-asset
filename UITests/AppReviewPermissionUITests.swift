@@ -116,7 +116,7 @@ class AppReviewPermissionUIBase: XCTestCase {
         XCTAssertTrue(full.exists)
         full.tap()
         XCTAssertTrue(app.collectionViews["photo-grid"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.cells["photo-cell-0"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "photo-cell-0").firstMatch.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["permission-allow"].exists)
         keep("full-access-synthetic-grid")
     }

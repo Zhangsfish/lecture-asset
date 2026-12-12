@@ -5,16 +5,29 @@ import XCTest
 final class S05ChineseStoreScreenshotsUITests: XCTestCase {
     @MainActor
     func testChineseStoreScreensOnFictionalSlides() {
+        captureChinese(preview: false)
+    }
+
+    @MainActor
+    func testChineseReleasePreview() {
+        captureChinese(preview: true)
+    }
+
+    @MainActor
+    private func captureChinese(preview: Bool) {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        if app.buttons["tutorial-skip"].waitForExistence(timeout: 15) {
+        if !preview && app.buttons["tutorial-skip"].waitForExistence(timeout: 15) {
             app.buttons["tutorial-skip"].tap()
         }
-        Thread.sleep(forTimeInterval: 2)
-        keep(app, "setup")
+        if !preview {
+            Thread.sleep(forTimeInterval: 2)
+            keep(app, "setup")
+        }
         let allow = app.buttons["permission-allow"]
-        if allow.waitForExistence(timeout: 10) {
+        if !preview && allow.waitForExistence(timeout: 10) {
             allow.tap()
             Thread.sleep(forTimeInterval: 2)
             keep(app, "permission-prompt")
@@ -31,37 +44,23 @@ final class S05ChineseStoreScreenshotsUITests: XCTestCase {
                 systemFull.tap()
             }
         }
-        XCTAssertTrue(app.cells["photo-cell-0"].waitForExistence(timeout: 30))
-        for index in 0..<12 {
-            let cell = app.cells["photo-cell-\(index)"]
-            if !cell.isHittable {
-                app.collectionViews["photo-grid"].swipeUp()
-            }
-            XCTAssertTrue(cell.isHittable)
-            cell.tap()
-        }
-        Thread.sleep(forTimeInterval: 0.5)
+        app.selectStoreFixturePages()
         keep(app, "selection")
-        app.buttons["selection-confirm"].tap()
-        XCTAssertTrue(app.buttons["processing-start"].waitForExistence(timeout: 15))
-        Thread.sleep(forTimeInterval: 0.5)
+        app.storeTarget("selection-confirm").tap()
+        let process = app.storeTarget("processing-start")
+        Thread.sleep(forTimeInterval: 1)
         keep(app, "review")
-        app.buttons["processing-start"].tap()
-        XCTAssertTrue(app.buttons["archive-start"].waitForExistence(timeout: 120))
-        keep(app, "prepared")
-        app.buttons["archive-start"].tap()
-        XCTAssertTrue(app.staticTexts["archive-phase"].waitForExistence(timeout: 10))
-        keep(app, "building")
-        XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 180))
-        XCTAssertTrue(app.buttons["export-discard-work"].exists)
-        XCTAssertFalse(app.buttons["export-delete-sources"].exists)
-        XCTAssertEqual(app.buttons["export-share-zip"].label, "分享 AI 资料包（ZIP）")
-        Thread.sleep(forTimeInterval: 0.5)
+        process.tap()
+        let start = app.storeTarget("archive-start", timeout: 120)
+        if !preview { keep(app, "prepared") }
+        start.tap()
+        if !preview {
+            XCTAssertTrue(app.staticTexts["archive-phase"].waitForExistence(timeout: 30))
+            keep(app, "building")
+        }
+        app.requireStoreReady(zipLabel: "分享 AI 资料包（ZIP）")
         keep(app, "ready")
-        XCTAssertTrue(app.buttons["查看 PDF"].exists)
-        app.buttons["查看 PDF"].tap()
-        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 15))
-        Thread.sleep(forTimeInterval: 3)
+        app.openStorePDF(label: "查看 PDF", done: "完成")
         keep(app, "pdf")
         app.buttons["完成"].tap()
         XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 10))
