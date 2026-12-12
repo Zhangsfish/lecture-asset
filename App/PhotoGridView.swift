@@ -23,14 +23,15 @@ final class GalleryViewController: UIViewController,
 
     private let model: PhotoLibraryModel
     private let imageManager = PHCachingImageManager()
-    private var assets: [PHAsset] = []
+    private var assets: PHFetchResult<PHAsset>?
     private var collectionView: UICollectionView!
     private var sweep: SweepSelection?
     private var visitedIndexPaths: Set<IndexPath> = []
     private var lastTouchPoint: CGPoint = .zero
     private var displayLink: CADisplayLink?
     private var capNotifiedInSweep = false
-    private let spacing: CGFloat = 2
+    private let spacing: CGFloat = 6
+    private let gutter: CGFloat = 14
 
     init(model: PhotoLibraryModel) {
         self.model = model
@@ -43,6 +44,7 @@ final class GalleryViewController: UIViewController,
         let layout = UICollectionViewFlowLayout()
         layout.minimumInteritemSpacing = spacing
         layout.minimumLineSpacing = spacing
+        layout.sectionInset = UIEdgeInsets(top: 2, left: gutter, bottom: 12, right: gutter)
         let grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
         grid.backgroundColor = .systemBackground
         grid.dataSource = self
@@ -65,9 +67,8 @@ final class GalleryViewController: UIViewController,
         finishSweep()
     }
 
-    func update(assets newAssets: [PHAsset]) {
-        let identifiers = newAssets.map(\.localIdentifier)
-        guard identifiers != assets.map(\.localIdentifier) else { return }
+    func update(assets newAssets: PHFetchResult<PHAsset>?) {
+        guard newAssets !== assets else { return }
         finishSweep()
         assets = newAssets
         guard isViewLoaded else { return }
@@ -78,13 +79,13 @@ final class GalleryViewController: UIViewController,
     func refreshVisibleSelection() {
         guard isViewLoaded else { return }
         for case let cell as PhotoCell in collectionView.visibleCells {
-            guard let path = collectionView.indexPath(for: cell), path.item < assets.count else { continue }
-            cell.setSelectedAppearance(model.isSelected(assets[path.item]))
+            guard let assets, let path = collectionView.indexPath(for: cell), path.item < assets.count else { continue }
+            cell.setSelectedAppearance(model.isSelected(assets.object(at: path.item)))
         }
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        assets.count
+        assets?.count ?? 0
     }
 
     func collectionView(
@@ -94,7 +95,8 @@ final class GalleryViewController: UIViewController,
         let cell = collectionView.dequeueReusableCell(
             withReuseIdentifier: PhotoCell.reuseIdentifier, for: indexPath
         ) as! PhotoCell
-        let asset = assets[indexPath.item]
+        guard let assets else { return cell }
+        let asset = assets.object(at: indexPath.item)
         cell.accessibilityIdentifier = "photo-cell-\(indexPath.item)"
         cell.configure(
             asset: asset,
@@ -106,8 +108,8 @@ final class GalleryViewController: UIViewController,
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard indexPath.item < assets.count else { return }
-        let asset = assets[indexPath.item]
+        guard let assets, indexPath.item < assets.count else { return }
+        let asset = assets.object(at: indexPath.item)
         let result = model.toggle(asset)
         if result == .limitReached { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
         refreshVisibleSelection()
@@ -118,24 +120,32 @@ final class GalleryViewController: UIViewController,
         layout collectionViewLayout: UICollectionViewLayout,
         sizeForItemAt indexPath: IndexPath
     ) -> CGSize {
-        let width = floor((collectionView.bounds.width - spacing * 3) / 4)
+        let width = cellWidth
         return CGSize(width: width, height: width)
     }
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
-        let items = indexPaths.compactMap { $0.item < assets.count ? assets[$0.item] : nil }
+        guard let assets else { return }
+        let items = indexPaths.compactMap { $0.item < assets.count ? assets.object(at: $0.item) : nil }
         imageManager.startCachingImages(for: items, targetSize: thumbnailSize,
                                         contentMode: .aspectFill, options: thumbnailOptions)
     }
 
     func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        let items = indexPaths.compactMap { $0.item < assets.count ? assets[$0.item] : nil }
+        guard let assets else { return }
+        let items = indexPaths.compactMap { $0.item < assets.count ? assets.object(at: $0.item) : nil }
         imageManager.stopCachingImages(for: items, targetSize: thumbnailSize,
                                        contentMode: .aspectFill, options: thumbnailOptions)
     }
 
+    private var cellWidth: CGFloat {
+        let width = collectionView.bounds.width - gutter * 2
+        let columns = max(3, floor(width / 132))
+        return max(1, floor((width - spacing * (columns - 1)) / columns))
+    }
+
     private var thumbnailSize: CGSize {
-        let width = max(80, (collectionView?.bounds.width ?? 400) / 4)
+        let width = max(80, cellWidth)
         let scale = view.window?.windowScene?.screen.scale ?? UIScreen.main.scale
         return CGSize(width: width * scale, height: width * scale)
     }
@@ -152,11 +162,11 @@ final class GalleryViewController: UIViewController,
         let point = gesture.location(in: collectionView)
         switch gesture.state {
         case .began:
-            guard let path = collectionView.indexPathForItem(at: point), path.item < assets.count else {
+            guard let assets, let path = collectionView.indexPathForItem(at: point), path.item < assets.count else {
                 return
             }
             lastTouchPoint = point
-            let asset = assets[path.item]
+            let asset = assets.object(at: path.item)
             sweep = SweepSelection(startIdentifier: asset.localIdentifier, isSelected: model.isSelected(asset))
             visitedIndexPaths = []
             capNotifiedInSweep = false
@@ -183,11 +193,11 @@ final class GalleryViewController: UIViewController,
     }
 
     private func visitCell(at point: CGPoint) {
-        guard var activeSweep = sweep,
+        guard let assets, var activeSweep = sweep,
               let path = collectionView.indexPathForItem(at: point),
               path.item < assets.count,
               visitedIndexPaths.insert(path).inserted else { return }
-        let result = model.visit(assets[path.item], sweep: &activeSweep)
+        let result = model.visit(assets.object(at: path.item), sweep: &activeSweep)
         sweep = activeSweep
         if result == .limitReached && !capNotifiedInSweep {
             capNotifiedInSweep = true
@@ -257,17 +267,25 @@ private final class PhotoCell: UICollectionViewCell {
         imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(imageView)
 
-        selectionBadge.tintColor = .systemBlue
+        contentView.layer.cornerRadius = 12
+        contentView.layer.cornerCurve = .continuous
+        contentView.clipsToBounds = true
+        contentView.backgroundColor = .secondarySystemBackground
+        selectionBadge.tintColor = .lectureBlue
         selectionBadge.backgroundColor = .white
         selectionBadge.layer.cornerRadius = 12
-        selectionBadge.frame = CGRect(x: 4, y: 4, width: 24, height: 24)
+        selectionBadge.frame = CGRect(x: contentView.bounds.width - 31, y: 7, width: 24, height: 24)
+        selectionBadge.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
         contentView.addSubview(selectionBadge)
 
         liveBadge.text = String(localized: "selection.liveBadge")
         liveBadge.font = .systemFont(ofSize: 9, weight: .bold)
         liveBadge.textColor = .white
         liveBadge.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        liveBadge.frame = CGRect(x: 4, y: 32, width: 30, height: 15)
+        liveBadge.textAlignment = .center
+        liveBadge.layer.cornerRadius = 5
+        liveBadge.clipsToBounds = true
+        liveBadge.frame = CGRect(x: 6, y: 8, width: 30, height: 16)
         contentView.addSubview(liveBadge)
     }
 
@@ -284,6 +302,9 @@ private final class PhotoCell: UICollectionViewCell {
     func configure(asset: PHAsset, selected: Bool, manager: PHImageManager, targetSize: CGSize) {
         representedIdentifier = asset.localIdentifier
         requestManager = manager
+        isAccessibilityElement = true
+        accessibilityLabel = asset.creationDate?.formatted(date: .abbreviated, time: .shortened)
+            ?? String(localized: "selection.title")
         setSelectedAppearance(selected)
         liveBadge.isHidden = !asset.mediaSubtypes.contains(.photoLive)
         let identifier = asset.localIdentifier
@@ -301,7 +322,12 @@ private final class PhotoCell: UICollectionViewCell {
     }
 
     func setSelectedAppearance(_ selected: Bool) {
+        contentView.layer.borderWidth = selected ? 2.5 : 0
+        contentView.layer.borderColor = UIColor.lectureBlue.resolvedColor(with: traitCollection).cgColor
         selectionBadge.image = UIImage(systemName: selected ? "checkmark.circle.fill" : "circle")
+        selectionBadge.tintColor = selected ? .lectureBlue : .white
+        selectionBadge.backgroundColor = selected ? .systemBackground : UIColor.black.withAlphaComponent(0.25)
+        accessibilityTraits = selected ? [.button, .selected] : [.button]
         selectionBadge.accessibilityLabel = selected ? String(localized: "selection.selected") : String(localized: "selection.unselected")
     }
 }

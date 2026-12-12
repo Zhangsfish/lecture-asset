@@ -99,6 +99,12 @@ public struct SelectionState: Sendable {
         setSelected(!contains(identifier), identifier: identifier, creationDate: creationDate)
     }
 
+    public mutating func refreshDate(_ date: Date?, for identifier: String) {
+        guard let previous = entries[identifier] else { return }
+        entries[identifier] = SelectedPhoto(localIdentifier: identifier, creationDate: date,
+                                            selectionIndex: previous.selectionIndex)
+    }
+
     public var orderedPhotos: [SelectedPhoto] {
         entries.values.sorted(by: SelectedPhoto.chronologicalLessThan)
     }

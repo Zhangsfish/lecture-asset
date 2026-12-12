@@ -32,10 +32,19 @@ final class S05ChineseStoreScreenshotsUITests: XCTestCase {
             }
         }
         XCTAssertTrue(app.cells["photo-cell-0"].waitForExistence(timeout: 30))
-        for index in 0..<12 { app.cells["photo-cell-\(index)"].tap() }
+        for index in 0..<12 {
+            let cell = app.cells["photo-cell-\(index)"]
+            if !cell.isHittable {
+                app.collectionViews["photo-grid"].swipeUp()
+            }
+            XCTAssertTrue(cell.isHittable)
+            cell.tap()
+        }
+        Thread.sleep(forTimeInterval: 0.5)
         keep(app, "selection")
         app.buttons["selection-confirm"].tap()
         XCTAssertTrue(app.buttons["processing-start"].waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 0.5)
         keep(app, "review")
         app.buttons["processing-start"].tap()
         XCTAssertTrue(app.buttons["archive-start"].waitForExistence(timeout: 120))
@@ -47,6 +56,7 @@ final class S05ChineseStoreScreenshotsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["export-discard-work"].exists)
         XCTAssertFalse(app.buttons["export-delete-sources"].exists)
         XCTAssertEqual(app.buttons["export-share-zip"].label, "分享 AI 资料包（ZIP）")
+        Thread.sleep(forTimeInterval: 0.5)
         keep(app, "ready")
         XCTAssertTrue(app.buttons["查看 PDF"].exists)
         app.buttons["查看 PDF"].tap()

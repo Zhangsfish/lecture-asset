@@ -50,7 +50,23 @@ enum ArchiveStore {
         let location = try url(for: job)
         guard FileManager.default.fileExists(atPath: location.path) else { return nil }
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(ArchiveState.self, from: Data(contentsOf: location))
+        let saved = try decoder.decode(ArchiveState.self, from: Data(contentsOf: location))
+        guard saved.jobId == job.id else { throw ArchiveFailure.invalid("archive checkpoint mismatch") }
+        return saved
+    }
+
+    /// A repaired JPEG may contain a newer edit. Never attach the previous
+    /// pixels' OCR or deletion receipt to a reprocessed or renumbered page.
+    static func invalidateFailedPages(in job: ProcessingJob) throws {
+        guard var archive = try? load(job: job) else { return }
+        archive.phase = .paused
+        archive.zipShareReceipt = nil
+        for page in job.pages where page.phase != .completed {
+            archive.ocrByPage[page.pageIndex] = nil
+            archive.memoryAfterPage[page.pageIndex] = nil
+            archive.memoryPeakPage[page.pageIndex] = nil
+        }
+        try save(archive, job: job)
     }
 
     static func outputDirectory(job: ProcessingJob) throws -> URL {
@@ -86,7 +102,9 @@ enum ArchiveStore {
     }
 
     static func verifyReady(_ state: ArchiveState, job: ProcessingJob) throws -> Bool {
-        guard state.phase == .ready, let zipName = state.zipName, let pdfName = state.pdfName,
+        guard job.phase == .completed, state.jobId == job.id, state.phase == .ready,
+              job.completedCount == job.totalCount, job.totalCount == state.completedOCRCount,
+              let zipName = state.zipName, let pdfName = state.pdfName,
               let zipHash = state.zipSha256, let pdfHash = state.pdfSha256,
               (zipName as NSString).lastPathComponent == zipName,
               (pdfName as NSString).lastPathComponent == pdfName else { return false }

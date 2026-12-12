@@ -1,19 +1,25 @@
-name: S00 TestFlight preparation and upload
+name: Internal TestFlight preview
 
 on:
-  push:
-    branches: [codex/s00-selection]
   workflow_dispatch:
     inputs:
       operation:
         description: Prepare only, or explicitly upload to TestFlight
         required: true
         type: choice
-        options: [prepare-only, upload]
+        options: [prepare-only, preflight-only, upload, status-only]
         default: prepare-only
+      expected_source_sha:
+        description: Full commit SHA for this preview (required for any Apple access)
+        required: false
+        type: string
 
 permissions:
   contents: read
+
+concurrency:
+  group: lecture-asset-internal-preview
+  cancel-in-progress: false
 
 jobs:
   testflight:
@@ -23,7 +29,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Bind preview to the exact source
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_source_sha }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$OPERATION" != prepare-only ]]; then
+            test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          fi
+          mkdir -p "$RUNNER_TEMP/internal-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/internal-evidence/source.txt"
+          cp scripts/internal-preview.json "$RUNNER_TEMP/internal-evidence/candidate.json"
+          echo "PREVIEW_BUILD=$(python3 -c 'import json; print(json.load(open("scripts/internal-preview.json"))["build"])')" >> "$GITHUB_ENV"
+          swiftc -typecheck scripts/s05_rc_status.swift
+          swiftc -typecheck scripts/s05_r2_asc.swift
+          bash -n scripts/s00_testflight_release.sh
       - name: Record Xcode 26 host and toolchain
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
         run: |
           set -euo pipefail
           sw_vers
@@ -34,14 +58,18 @@ jobs:
           swift --version
           major=$(xcodebuild -version | awk '/^Xcode / {split($2, parts, "."); print parts[1]}')
           test "$major" -ge 26
-      - name: Check current S05-A resources and core packages
+      - name: Check resources, release guards and core packages
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
         run: |
           set -euo pipefail
-          python3 -m json.tool App/Localizable.xcstrings >/dev/null
+          python3 scripts/check_localization.py --output "$RUNNER_TEMP/internal-evidence/localization.json"
+          python3 scripts/check_app_entry_release.py --source-only "$RUNNER_TEMP/internal-evidence/entry.json"
+          python3 scripts/test_s05_r2_release.py
           plutil -lint AppResources/PrivacyInfo.xcprivacy
           swift test --package-path Packages/SelectionCore
           swift test --package-path Packages/ArchiveCore
       - name: Install SHA-256 verified XcodeGen 2.46.0
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
         run: |
           set -euo pipefail
           curl --fail --location --silent --show-error \
@@ -55,49 +83,60 @@ jobs:
           echo "$(dirname "$tool")" >> "$GITHUB_PATH"
           "$tool" --version
       - name: Generate Xcode project and verify upload options
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
         run: |
           set -euo pipefail
           xcodegen generate --spec project.yml
           xcodebuild -help 2>&1 | grep -E 'app-store-connect|destination.*upload|testFlightInternalTestingOnly' || true
-          bash -n scripts/s00_testflight_release.sh
-          swiftc -typecheck scripts/s00_testflight_status.swift
           sips -g pixelWidth -g pixelHeight App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
       - name: Inspect effective Release signing settings safely
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
         run: python3 scripts/s00_signing_settings.py
       - name: Clean unsigned iPhone Release build
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
         run: |
           set -euo pipefail
           xcodebuild -project LectureAsset.xcodeproj -scheme LectureAsset \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/S00DeviceDerivedData" \
-            CODE_SIGNING_ALLOWED=NO clean build
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$PREVIEW_BUILD" clean build
           app="$RUNNER_TEMP/S00DeviceDerivedData/Build/Products/Release-iphoneos/Lecture Asset.app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = 'com.zhangsfish.lectureasset'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = '0.1.0'
-          test -f "$app/PrivacyInfo.xcprivacy"
-          plutil -lint "$app/PrivacyInfo.xcprivacy"
-          python3 - "$app" <<'PY'
-          from pathlib import Path
-          import plistlib, sys
-
-          app = Path(sys.argv[1])
-          bundled = sorted(app.rglob('PrivacyInfo.xcprivacy'))
-          assert app / 'PrivacyInfo.xcprivacy' in bundled, 'app privacy manifest missing'
-          assert any(
-              manifest != app / 'PrivacyInfo.xcprivacy'
-              and any(
-                  '0A2A.1' in entry.get('NSPrivacyAccessedAPITypeReasons', [])
-                  for entry in plistlib.loads(manifest.read_bytes()).get('NSPrivacyAccessedAPITypes', [])
-              )
-              for manifest in bundled
-          ), 'ZIPFoundation privacy manifest missing'
-          print('Bundled privacy manifests:', [str(path.relative_to(app)) for path in bundled])
-          PY
-      - name: Sign and upload only on an explicit upload trigger
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'upload'
+          python3 scripts/s05_rc_verify.py --preview-metadata "$app" "$RUNNER_TEMP/internal-evidence/release.json"
+          python3 scripts/check_app_entry_release.py --unsigned "$app" "$RUNNER_TEMP/internal-evidence/compiled.json"
+      - name: Simulator recovery, cleanup and localization tests
+        if: inputs.operation == 'upload' || inputs.operation == 'prepare-only'
+        run: |
+          set -euo pipefail
+          runtime=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["name"].startswith("iOS") and r["isAvailable"]))')
+          device=$(xcrun simctl create "Internal preview" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max "$runtime")
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project LectureAsset.xcodeproj -scheme LectureAsset -configuration Release \
+            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/PreviewTests" \
+            CURRENT_PROJECT_VERSION="$PREVIEW_BUILD" ENABLE_TESTABILITY=YES ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES -parallel-testing-enabled NO \
+            -only-testing:LectureAssetTests/S01RecoveryTests -only-testing:LectureAssetTests/S03CleanupTests \
+            -only-testing:LectureAssetTests/LocalizationResourceTests -resultBundlePath "$RUNNER_TEMP/Preview.xcresult" test
+          xcrun simctl shutdown "$device"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Preview.xcresult" | python3 -c '
+          import json, sys
+          s = json.load(sys.stdin)
+          assert s["passedTests"] == s["totalTestCount"] >= 9 and s["skippedTests"] == s["failedTests"] == 0
+          print(json.dumps({k:s[k] for k in ("passedTests", "totalTestCount", "skippedTests", "failedTests")}))
+          ' > "$RUNNER_TEMP/internal-evidence/tests.json"
+      - name: Check or distribute only the requested internal preview
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'prepare-only'
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-        run: bash scripts/s00_testflight_release.sh
+          OPERATION: ${{ inputs.operation }}
+        run: bash scripts/s00_testflight_release.sh "$OPERATION"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: internal-preview-safe-evidence
+          path: ${{ runner.temp }}/internal-evidence/
+          retention-days: 14
+          if-no-files-found: error

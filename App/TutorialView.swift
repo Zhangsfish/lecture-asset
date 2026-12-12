@@ -12,7 +12,7 @@ struct TutorialView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    Text(LocalizedStringKey(Self.titles[scene])).font(.title2.bold())
+                    Text(LocalizedStringKey(Self.titles[scene])).font(.title.bold())
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("tutorial-title")
                     GeometryReader { geometry in
@@ -52,8 +52,8 @@ struct TutorialView: View {
                     }
                     Button(scene == Self.titles.count - 1 ? "common.done" : "tutorial.next") {
                         if scene == Self.titles.count - 1 { dismiss() } else { scene += 1 }
-                    }.buttonStyle(.borderedProminent).accessibilityIdentifier("tutorial-next")
-                }.frame(maxWidth: .infinity).padding(16).background(.regularMaterial)
+                    }.buttonStyle(PrimaryAction()).accessibilityIdentifier("tutorial-next")
+                }.frame(maxWidth: 520).padding(16).background(.regularMaterial)
             }
             .navigationTitle("tutorial.title").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -62,6 +62,7 @@ struct TutorialView: View {
                 }
             }
         }
+        .tint(.lectureBlue)
     }
 }
 

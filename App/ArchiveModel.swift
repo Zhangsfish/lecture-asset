@@ -46,7 +46,8 @@ final class ArchiveModel: ObservableObject {
     }
 
     func startOrRetry(job: ProcessingJob) {
-        guard job.phase == .completed, !isBusy, task == nil else { return }
+        guard job.phase == .completed, job.completedCount == job.totalCount,
+              job.sourcesDeleted != true, !isBusy, !exportBusy, task == nil else { return }
         var current = state?.jobId == job.id ? state! : ArchiveState(jobId: job.id)
         current.phase = .processing
         // A rebuild always revokes the old share and external-save confirmation,
@@ -268,7 +269,7 @@ final class ArchiveModel: ObservableObject {
     }
 
     func deleteSourcesAfterConfirmation(job: ProcessingJob, processor: ProcessingModel) async {
-        guard !exportBusy, let current = state, current.jobId == job.id,
+        guard !exportBusy, !isBusy, let current = state, current.jobId == job.id,
               let receipt = current.zipShareReceipt,
               receipt.reportedCompleted && receipt.externalSaveConfirmed,
               processor.job?.id == job.id else { return }
@@ -287,6 +288,10 @@ final class ArchiveModel: ObservableObject {
                     try PhotoKitSourceDeletion.preflight(job: job)
                 }.value
             } delete: {
+                guard state?.zipShareReceipt == receipt, state?.phase == .ready,
+                      processor.job?.id == job.id, processor.job?.sourcesDeleted != true else {
+                    throw SourceCleanupFailure.archiveChanged
+                }
                 try await PhotoKitSourceDeletion.delete(job: job)
             } purge: {
                 try processor.completePhotoDeletionAndPurge()
