@@ -49,6 +49,7 @@ if [[ "$operation" == status-only ]]; then
   exit 0
 fi
 swift scripts/s05_rc_status.swift "$key_file" preview-preflight "$evidence/asc-preflight.json"
+swift scripts/s05_r2_asc.swift "$key_file" preview-audience "$evidence/audience.json"
 if [[ "$operation" == preflight-only ]]; then exit 0; fi
 test -s "$evidence/tests.json"
 test -s "$evidence/release.json"

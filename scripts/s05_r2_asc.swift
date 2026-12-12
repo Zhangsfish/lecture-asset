@@ -6,7 +6,7 @@ import CryptoKit
 struct SafeASCError: Error { let code: String }
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
-guard args.count == 4, ["readback", "internal", "preview-internal", "preview-status"].contains(args[2]),
+guard args.count == 4, ["readback", "internal", "preview-internal", "preview-status", "preview-audience"].contains(args[2]),
       let keyID = env["APP_STORE_CONNECT_KEY_ID"], let issuer = env["APP_STORE_CONNECT_ISSUER_ID"] else {
     print("S05_R2_ASC_CONFIGURATION"); exit(1)
 }
@@ -70,6 +70,26 @@ do {
     report["candidateBuildNumber"] = buildNumber
     report["candidateNumberAvailable"] = builds.isEmpty
     if preview {
+        let groups = rows(try api("v1/apps/" + appID + "/betaGroups", ["limit":"200"]))
+            .filter { attrs($0)["isInternalGroup"] as? Bool == true }
+        guard groups.count == 1, let groupID = groups.first?["id"] as? String else {
+            throw SafeASCError(code: "EXISTING_INTERNAL_GROUP_NOT_UNIQUE")
+        }
+        // This preview is for the existing sole internal tester. Reject a
+        // changed audience before uploading and recheck before association.
+        // Relationship IDs remain in memory. Save no tester identifiers.
+        let members = try api("v1/betaGroups/" + groupID + "/relationships/betaTesters", ["limit":"2"])
+        let links = members["links"] as? [String:Any]
+        guard rows(members).count == 1, links?["next"] as? String == nil else {
+            throw SafeASCError(code: "EXPECTED_ONE_INTERNAL_TESTER")
+        }
+        report["internalTesterCount"] = 1
+        if args[2] == "preview-audience" {
+            guard builds.isEmpty else { throw SafeASCError(code: "BUILD_ALREADY_EXISTS") }
+            try save()
+            print("EXISTING_SINGLE_TESTER_GROUP_CONFIRMED")
+            exit(0)
+        }
         let versions = (buildResponse["included"] as? [[String: Any]] ?? []).filter {
             $0["type"] as? String == "preReleaseVersions"
         }
@@ -80,11 +100,6 @@ do {
               versions.count == 1, let version = versions.first,
               attrs(version)["version"] as? String == config["version"] else {
             throw SafeASCError(code: "PREVIEW_BUILD_MISMATCH")
-        }
-        let groups = rows(try api("v1/apps/" + appID + "/betaGroups", ["limit":"200"]))
-            .filter { attrs($0)["isInternalGroup"] as? Bool == true }
-        guard groups.count == 1, let groupID = groups.first?["id"] as? String else {
-            throw SafeASCError(code: "EXISTING_INTERNAL_GROUP_NOT_UNIQUE")
         }
         func isAssociated() throws -> Bool {
             rows(try api("v1/betaGroups/" + groupID + "/builds", ["limit":"200"])).contains { $0["id"] as? String == id }
