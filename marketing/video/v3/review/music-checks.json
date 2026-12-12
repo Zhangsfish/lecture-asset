@@ -1,0 +1,122 @@
+{
+  "status": "PASS",
+  "films": {
+    "zh": {
+      "file": "film-zh-music.mp4",
+      "sha256": "ef4364afe60c350730b7e5e85918ccb90fb503eef010d4ede4d39b3942abcfef",
+      "bytes": 35549387,
+      "seconds": 24.0,
+      "streams_match": true,
+      "video": {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "pix_fmt": "yuv420p",
+        "field_order": "progressive",
+        "avg_frame_rate": "60/1",
+        "r_frame_rate": "60/1",
+        "nb_frames": "1440",
+        "nb_read_packets": "1440",
+        "duration": "24.000000",
+        "start_time": "0.000000",
+        "bit_rate": "11632240"
+      },
+      "audio": {
+        "codec_name": "aac",
+        "avg_frame_rate": "0/0",
+        "r_frame_rate": "0/0",
+        "nb_frames": "1126",
+        "nb_read_packets": "1126",
+        "duration": "24.000000",
+        "start_time": "0.000000",
+        "sample_rate": "48000",
+        "channels": 2,
+        "bit_rate": "204189"
+      },
+      "mix": {
+        "reference": "mix-music.wav",
+        "reference_sha256": "d342d7487520de164cdabacd9fc6fe5ed7fcec480900a645ccb27a931e48c17f",
+        "decoded_samples_per_channel": 1152000,
+        "lag_samples": 0,
+        "correlation": 0.999402,
+        "min_second_correlation": 0.998406,
+        "first_second_correlation": 0.998406,
+        "matches": true
+      },
+      "qr": [
+        {
+          "frame": 1170,
+          "seconds": 19.5,
+          "decoded": "https://apps.apple.com/cn/app/lecture-asset/id6816814541",
+          "matches": true
+        },
+        {
+          "frame": 1439,
+          "seconds": 23.983333,
+          "decoded": "https://apps.apple.com/cn/app/lecture-asset/id6816814541",
+          "matches": true
+        }
+      ],
+      "status": "PASS"
+    },
+    "en": {
+      "file": "film-en-music.mp4",
+      "sha256": "ed01aff5b4a2997e21a77a4317f3b3c22d74b6b6e34d819846b599762e457aff",
+      "bytes": 35237961,
+      "seconds": 24.0,
+      "streams_match": true,
+      "video": {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "pix_fmt": "yuv420p",
+        "field_order": "progressive",
+        "avg_frame_rate": "60/1",
+        "r_frame_rate": "60/1",
+        "nb_frames": "1440",
+        "nb_read_packets": "1440",
+        "duration": "24.000000",
+        "start_time": "0.000000",
+        "bit_rate": "11528444"
+      },
+      "audio": {
+        "codec_name": "aac",
+        "avg_frame_rate": "0/0",
+        "r_frame_rate": "0/0",
+        "nb_frames": "1126",
+        "nb_read_packets": "1126",
+        "duration": "24.000000",
+        "start_time": "0.000000",
+        "sample_rate": "48000",
+        "channels": 2,
+        "bit_rate": "204189"
+      },
+      "mix": {
+        "reference": "mix-music.wav",
+        "reference_sha256": "d342d7487520de164cdabacd9fc6fe5ed7fcec480900a645ccb27a931e48c17f",
+        "decoded_samples_per_channel": 1152000,
+        "lag_samples": 0,
+        "correlation": 0.999402,
+        "min_second_correlation": 0.998406,
+        "first_second_correlation": 0.998406,
+        "matches": true
+      },
+      "qr": [
+        {
+          "frame": 1170,
+          "seconds": 19.5,
+          "decoded": "https://apps.apple.com/us/app/lecture-asset/id6816814541",
+          "matches": true
+        },
+        {
+          "frame": 1439,
+          "seconds": 23.983333,
+          "decoded": "https://apps.apple.com/us/app/lecture-asset/id6816814541",
+          "matches": true
+        }
+      ],
+      "status": "PASS"
+    }
+  },
+  "same_video_bitstream_as_voice_versions": true
+}

@@ -1,0 +1,310 @@
+{
+  "scope": "Internal TestFlight preview only",
+  "base": "a0c925fc4120f39ef47df69b5874814189e13f94",
+  "tested_sha": "6350493e4b1f47bfe9186eea170d3e00531cde3e",
+  "product_tree": "f17bca5ca8db27a6336d18843228942a0b594f60",
+  "release_ci": "https://github.com/Zhangsfish/lecture-asset/actions/runs/49001175776",
+  "release": {
+    "tests": {
+      "passedTests": 13,
+      "totalTestCount": 13,
+      "skippedTests": 0,
+      "failedTests": 0
+    },
+    "asc-preflight": {
+      "build": "37.1",
+      "buildAudienceType": "UNCONFIRMED",
+      "buildNumberAvailable": true,
+      "processingState": "NOT_VISIBLE",
+      "queryDate": "2026-12-12T17:36:22Z",
+      "queryMode": "preflight",
+      "queryScope": "Exact app and candidate build; recheck immediately before upload",
+      "version": "0.2.0"
+    },
+    "signed-distribution": {
+      "codesign_verification": "PASS",
+      "distribution_profile_declared_age_range": "true",
+      "signed_app_declared_age_range": "missing",
+      "signed_application_identifier_correct": true,
+      "application_identifier_correct": true,
+      "signed_team_identifier_correct": true,
+      "team_identifier_correct": true,
+      "signed_get_task_allow": false,
+      "get_task_allow": false,
+      "profile_type": "app-store",
+      "apple_distribution_certificate": true,
+      "raw_profile_retained_or_published": false,
+      "contract_result": "PASS",
+      "ipa_sha256": "f2afe301ba2ebee7b5031a358020bfd1c3bb4dcbe473028018b74fe0c7346c3d",
+      "signed_entitlements": {
+        "age_key_absent_from_signed_app": true,
+        "application_identifier_correct": true,
+        "team_identifier_correct": true,
+        "get_task_allow_false": true,
+        "unused_profile_age_allowance": "true",
+        "app_store_distribution_profile": true,
+        "profile_not_expired": true
+      },
+      "compiled_age_runtime_absent": true,
+      "metadata": {
+        "CFBundleIdentifier": "com.zhangsfish.lectureasset",
+        "CFBundleShortVersionString": "0.2.0",
+        "CFBundleVersion": "37.1",
+        "MinimumOSVersion": "18.0",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "privacy": {
+        "app_manifest": true,
+        "zipfoundation_manifest": true,
+        "bundled_manifest_paths": [
+          "PrivacyInfo.xcprivacy",
+          "ZIPFoundation_ZIPFoundation.bundle/PrivacyInfo.xcprivacy"
+        ]
+      },
+      "localized_permission_labels": {
+        "en": "Continue",
+        "zh-Hans": "\u7ee7\u7eed"
+      }
+    },
+    "ipa-before-upload": {
+      "ipa_sha256": "f2afe301ba2ebee7b5031a358020bfd1c3bb4dcbe473028018b74fe0c7346c3d",
+      "same_verified_signed_ipa": true
+    },
+    "ipa-before-validation": {
+      "ipa_sha256": "f2afe301ba2ebee7b5031a358020bfd1c3bb4dcbe473028018b74fe0c7346c3d",
+      "same_verified_signed_ipa": true
+    },
+    "upload": {
+      "source": "6350493e4b1f47bfe9186eea170d3e00531cde3e",
+      "upload": "ACCEPTED",
+      "metadata": {
+        "CFBundleIdentifier": "com.zhangsfish.lectureasset",
+        "CFBundleShortVersionString": "0.2.0",
+        "CFBundleVersion": "37.1",
+        "MinimumOSVersion": "18.0",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "ipa_sha256": "f2afe301ba2ebee7b5031a358020bfd1c3bb4dcbe473028018b74fe0c7346c3d",
+      "testFlightInternalTestingOnly": true
+    },
+    "asc-status": {
+      "appReview": "NOT_SUBMITTED_BY_THIS_WORKFLOW",
+      "build": "37.1",
+      "buildAudienceType": "INTERNAL_ONLY",
+      "minOsVersion": "18.0",
+      "processingState": "VALID",
+      "queryDate": "2026-12-12T17:42:29Z",
+      "queryMode": "poll",
+      "uploadedDate": "2026-12-12T09:40:50-08:00",
+      "usesNonExemptEncryption": false,
+      "version": "0.2.0"
+    },
+    "audience": {
+      "appReviewSubmitted": false,
+      "candidateBuildNumber": "37.1",
+      "candidateNumberAvailable": true,
+      "internalTesterCount": 1,
+      "operation": "preview-audience",
+      "queryDate": "2026-12-12T17:36:25Z",
+      "storefrontsChanged": false
+    },
+    "group": {
+      "alreadyAssociated": true,
+      "appReviewSubmitted": false,
+      "associationReadback": true,
+      "build": {
+        "buildAudienceType": "INTERNAL_ONLY",
+        "processingState": "VALID",
+        "version": "37.1"
+      },
+      "buildBetaDetail": {
+        "externalBuildState": "NOT_APPLICABLE",
+        "internalBuildState": "IN_BETA_TESTING"
+      },
+      "candidateBuildNumber": "37.1",
+      "candidateNumberAvailable": false,
+      "internalTesterCount": 1,
+      "operation": "preview-internal",
+      "queryDate": "2026-12-12T17:42:31Z",
+      "storefrontsChanged": false
+    }
+  },
+  "guards": {
+    "release_tools_passed": 9,
+    "SelectionCore_passed": 6,
+    "ArchiveCore_passed": 10,
+    "localized_keys_per_language": 146,
+    "entry_compiled_age_absence": true
+  },
+  "permission_ci": {
+    "run": "https://github.com/Zhangsfish/lecture-asset/actions/runs/48999659836",
+    "sha": "a230d91eabeca390ed66fa8c3513c90e23fb6173",
+    "change_in_product_since_test": [
+      "App/ConfirmationView.swift"
+    ],
+    "en_zh-Hans_denied_limited_full_relaunch": {
+      "iphone": {
+        "passed": 14,
+        "native": {
+          "iphone-en-Denied": "denied",
+          "iphone-en-FullAccess": "authorized",
+          "iphone-en-Limited": "limited",
+          "iphone-zh-Hans-Denied": "denied",
+          "iphone-zh-Hans-FullAccess": "authorized",
+          "iphone-zh-Hans-Limited": "limited"
+        }
+      },
+      "ipad": {
+        "passed": 14,
+        "native": {
+          "ipad-en-Denied": "denied",
+          "ipad-en-FullAccess": "authorized",
+          "ipad-en-Limited": "limited",
+          "ipad-zh-Hans-Denied": "denied",
+          "ipad-zh-Hans-FullAccess": "authorized",
+          "ipad-zh-Hans-Limited": "limited"
+        }
+      }
+    }
+  },
+  "not_run": [
+    "physical device install by owner",
+    "destructive Photos cleanup",
+    "200 photo device rerun",
+    "real cross-app transfer",
+    "public review and distribution"
+  ],
+  "status": "READY_FOR_OWNER_PREVIEW",
+  "screen_capture": {
+    "source": "a34a14717a4c069755f5fb5f4d6da722c083cf49",
+    "same_product_as_signed_build": true,
+    "run": "https://github.com/Zhangsfish/lecture-asset/actions/runs/49006385063",
+    "tests": {
+      "testEnglishReleasePreview": "PASS",
+      "testChineseReleasePreview": "PASS"
+    },
+    "pages_per_test": 12,
+    "fixtures": "reports/S05/store-screenshots-01/fixtures/",
+    "cancel_share_verified_in": "en",
+    "dimensions": [
+      1320,
+      2868
+    ],
+    "genuine_release_simulator": true,
+    "sensitive_photos_used": false,
+    "store_screenshots_updated": false,
+    "proof": "captures.json",
+    "image_count": 8
+  },
+  "video": {
+    "status": "PASS",
+    "distribution": "Local only",
+    "seconds": 24,
+    "frames": 1440,
+    "frame_rate": 60,
+    "size": [
+      1080,
+      1920
+    ],
+    "decoded_samples_contact_sheet": [
+      0,
+      63,
+      146,
+      267,
+      360,
+      453,
+      567,
+      716,
+      808,
+      902,
+      974,
+      1008,
+      1062,
+      1148,
+      1170
+    ],
+    "same_music_video_bitstreams_as_narrated": true,
+    "font_load_and_reverse_seek": "PASS",
+    "narrated_version_listen_through": [
+      "zh",
+      "en"
+    ],
+    "files": [
+      {
+        "file": "Lecture-Asset-0.2.0-zh.mp4",
+        "sha256": "29265f57a92584398631423626d8f75f6efe15310275803453098b1a6c21898f",
+        "bytes": 35543186,
+        "mix_lag_samples": 0,
+        "frames_checked": [
+          1170,
+          1439
+        ],
+        "qr_matches": true
+      },
+      {
+        "file": "Lecture-Asset-0.2.0-en.mp4",
+        "sha256": "6cbdf001633ebb21ea533b67eb618a9f7c56b252c74b1759584cf7e5a52e059f",
+        "bytes": 35224915,
+        "mix_lag_samples": 0,
+        "frames_checked": [
+          1170,
+          1439
+        ],
+        "qr_matches": true
+      },
+      {
+        "file": "Lecture-Asset-0.2.0-zh-music.mp4",
+        "sha256": "ef4364afe60c350730b7e5e85918ccb90fb503eef010d4ede4d39b3942abcfef",
+        "bytes": 35549387,
+        "mix_lag_samples": 0,
+        "frames_checked": [
+          1170,
+          1439
+        ],
+        "qr_matches": true
+      },
+      {
+        "file": "Lecture-Asset-0.2.0-en-music.mp4",
+        "sha256": "ed01aff5b4a2997e21a77a4317f3b3c22d74b6b6e34d819846b599762e457aff",
+        "bytes": 35237961,
+        "mix_lag_samples": 0,
+        "frames_checked": [
+          1170,
+          1439
+        ],
+        "qr_matches": true
+      }
+    ]
+  },
+  "offline_player": {
+    "status": "PASS",
+    "browser": "Chrome on Windows",
+    "viewports": [
+      [
+        1440,
+        900
+      ],
+      [
+        390,
+        844
+      ],
+      [
+        320,
+        640
+      ],
+      [
+        900,
+        850
+      ]
+    ],
+    "checks": [
+      "local playback",
+      "seek",
+      "language and soundtrack switching",
+      "four before/after pairs per language",
+      "download link destinations",
+      "horizontal fit",
+      "no network requests"
+    ]
+  }
+}

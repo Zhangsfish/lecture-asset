@@ -1,0 +1,29 @@
+{
+  "source": "a34a14717a4c069755f5fb5f4d6da722c083cf49",
+  "same_product_as_signed_build": true,
+  "images": {
+    "store-en-pdf.png": "f08ad2f716210c2db5210c1326def75ee53be7c0019c5bbd96a25bc39b719030",
+    "store-en-ready.png": "34c992086091ede0c33c6337d16bd4c81f24126b1fcdcd5f4feb82e8bc76f5c7",
+    "store-en-review.png": "a6671f89922dd4808ed8b8d57fd045e7f1ac80503d7fa23fca88f7b7d0824da5",
+    "store-en-selection.png": "edf20fc2e8e9ad3ae6c75ef026a3ab7cb7ed18740ba11370f995d774209bd0a2",
+    "store-zh-hans-pdf.png": "ea04bc64d41235842e03b30e789535ff0dc600bceb5ec8ad97c5ef4e16086abf",
+    "store-zh-hans-ready.png": "ff39e519386f0517e64681d8fa67420cc6c4aac027a54a66b6e0447152287575",
+    "store-zh-hans-review.png": "1493f2fb504fd54e6b29715d3f97671455ee4abfb3481d816b2fc6bf8abb48a5",
+    "store-zh-hans-selection.png": "71a52f3be90a9d2e48039a69f90138ace6dc26bf87e671bf2b58ea9955df0ddd"
+  },
+  "run": "https://github.com/Zhangsfish/lecture-asset/actions/runs/49006385063",
+  "tests": {
+    "testEnglishReleasePreview": "PASS",
+    "testChineseReleasePreview": "PASS"
+  },
+  "pages_per_test": 12,
+  "fixtures": "reports/S05/store-screenshots-01/fixtures/",
+  "cancel_share_verified_in": "en",
+  "dimensions": [
+    1320,
+    2868
+  ],
+  "genuine_release_simulator": true,
+  "sensitive_photos_used": false,
+  "store_screenshots_updated": false
+}
