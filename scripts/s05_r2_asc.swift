@@ -6,11 +6,12 @@ import CryptoKit
 struct SafeASCError: Error { let code: String }
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
-guard args.count == 4, ["readback", "internal"].contains(args[2]),
+guard args.count == 4, ["readback", "internal", "preview-internal", "preview-status", "preview-audience"].contains(args[2]),
       let keyID = env["APP_STORE_CONNECT_KEY_ID"], let issuer = env["APP_STORE_CONNECT_ISSUER_ID"] else {
     print("S05_R2_ASC_CONFIGURATION"); exit(1)
 }
-let configPath = "reports/S05/age-removal-2026-11-09/round-01/candidate.json"
+let preview = args[2].hasPrefix("preview-")
+let configPath = preview ? "scripts/internal-preview.json" : "reports/S05/age-removal-2026-11-09/round-01/candidate.json"
 var report: [String: Any] = ["queryDate": ISO8601DateFormatter().string(from: Date()),
     "operation": args[2], "appReviewSubmitted": false, "storefrontsChanged": false]
 func save() throws {
@@ -34,7 +35,7 @@ do {
     }
     func api(_ path: String, _ query: [String: String] = [:], body: [String: Any]? = nil) throws -> [String: Any] {
         // The sole possible mutation is existing group's builds linkage below.
-        if body != nil && !(args[2] == "internal" && path.hasPrefix("v1/betaGroups/") && path.hasSuffix("/relationships/builds")) {
+        if body != nil && !(["internal", "preview-internal"].contains(args[2]) && path.hasPrefix("v1/betaGroups/") && path.hasSuffix("/relationships/builds")) {
             throw SafeASCError(code: "MUTATION_NOT_ALLOWED")
         }
         var url = URLComponents(string: "https://api.appstoreconnect.apple.com/" + path)!
@@ -64,9 +65,65 @@ do {
     guard let app=appResponse["data"] as? [String:Any], attrs(app)["bundleId"] as? String == bundle else { throw SafeASCError(code:"APP_IDENTITY_MISMATCH") }
     report["app"] = safe(attrs(app), ["name","bundleId","primaryLocale","contentRightsDeclaration"])
     report["appID"] = appID
-    let builds = rows(try api("v1/builds", ["filter[app]":appID,"filter[version]":buildNumber,"limit":"2", "include":"preReleaseVersion"]))
+    let buildResponse = try api("v1/builds", ["filter[app]":appID,"filter[version]":buildNumber,"limit":"2", "include":"preReleaseVersion"])
+    let builds = rows(buildResponse)
     report["candidateBuildNumber"] = buildNumber
     report["candidateNumberAvailable"] = builds.isEmpty
+    if preview {
+        let groups = rows(try api("v1/apps/" + appID + "/betaGroups", ["limit":"200"]))
+            .filter { attrs($0)["isInternalGroup"] as? Bool == true }
+        guard groups.count == 1, let groupID = groups.first?["id"] as? String else {
+            throw SafeASCError(code: "EXISTING_INTERNAL_GROUP_NOT_UNIQUE")
+        }
+        // This preview is for the existing sole internal tester. Reject a
+        // changed audience before uploading and recheck before association.
+        // Relationship IDs remain in memory. Save no tester identifiers.
+        let members = try api("v1/betaGroups/" + groupID + "/relationships/betaTesters", ["limit":"2"])
+        let links = members["links"] as? [String:Any]
+        guard rows(members).count == 1, links?["next"] as? String == nil else {
+            throw SafeASCError(code: "EXPECTED_ONE_INTERNAL_TESTER")
+        }
+        report["internalTesterCount"] = 1
+        if args[2] == "preview-audience" {
+            guard builds.isEmpty else { throw SafeASCError(code: "BUILD_ALREADY_EXISTS") }
+            try save()
+            print("EXISTING_SINGLE_TESTER_GROUP_CONFIRMED")
+            exit(0)
+        }
+        let versions = (buildResponse["included"] as? [[String: Any]] ?? []).filter {
+            $0["type"] as? String == "preReleaseVersions"
+        }
+        guard builds.count == 1, let build = builds.first, let id = build["id"] as? String,
+              attrs(build)["processingState"] as? String == "VALID",
+              attrs(build)["buildAudienceType"] as? String == "INTERNAL_ONLY",
+              attrs(build)["expired"] as? Bool == false, attrs(build)["version"] as? String == buildNumber,
+              versions.count == 1, let version = versions.first,
+              attrs(version)["version"] as? String == config["version"] else {
+            throw SafeASCError(code: "PREVIEW_BUILD_MISMATCH")
+        }
+        func isAssociated() throws -> Bool {
+            rows(try api("v1/betaGroups/" + groupID + "/builds", ["limit":"200"])).contains { $0["id"] as? String == id }
+        }
+        let linked = try isAssociated()
+        if !linked && args[2] == "preview-internal" {
+            _ = try api("v1/betaGroups/" + groupID + "/relationships/builds", body: ["data":[["type":"builds","id":id]]])
+        }
+        report["build"] = safe(attrs(build), ["version","buildAudienceType","processingState"])
+        report["alreadyAssociated"] = linked
+        for attempt in 0..<12 {
+            let detail = try api("v1/builds/" + id + "/buildBetaDetail")["data"] as? [String:Any] ?? [:]
+            let associated = try isAssociated()
+            report["associationReadback"] = associated
+            report["buildBetaDetail"] = safe(attrs(detail), ["internalBuildState","externalBuildState"])
+            try save()
+            if associated && attrs(detail)["internalBuildState"] as? String == "IN_BETA_TESTING" {
+                print("INTERNAL_ONLY_IN_BETA_TESTING build=" + buildNumber)
+                exit(0)
+            }
+            if attempt < 11 { Thread.sleep(forTimeInterval: 10) }
+        }
+        throw SafeASCError(code: "INTERNAL_TESTING_UNCONFIRMED")
+    }
     let previous=rows(try api("v1/builds",["filter[app]":appID,"filter[version]":"35.1","limit":"2"]))
     report["previousReviewedBuildExists"] = previous.count == 1
     report["candidateBuilds"] = builds.map { ["id":$0["id"] ?? NSNull(), "attributes":safe(attrs($0),["version","processingState","buildAudienceType","minOsVersion","usesNonExemptEncryption","expired"])] }

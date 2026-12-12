@@ -2,70 +2,65 @@ import XCTest
 
 /// Release UI captures on a fresh simulator, exclusively with fictional fixtures.
 /// No sharing completion, save confirmation, or destructive action is performed.
-final class S05StoreScreenshotsUITests: XCTestCase {
+final class S05StoreScreenshotsUITests: AppReviewPermissionUIBase {
     @MainActor
     func testEnglishStoreScreensOnFictionalSlides() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        if app.buttons["tutorial-skip"].waitForExistence(timeout: 15) {
-            app.buttons["tutorial-skip"].tap()
-        }
-        Thread.sleep(forTimeInterval: 2)
-        keep(app, "setup")
-        let allow = app.buttons["permission-allow"]
-        if allow.waitForExistence(timeout: 10) {
-            allow.tap()
-            Thread.sleep(forTimeInterval: 2)
-            keep(app, "permission-prompt")
-            let predicate = NSPredicate(format:
-                "(label CONTAINS[c] %@ OR label CONTAINS[c] %@) AND identifier != %@", "Full Access", "All Photos", "permission-allow")
-            let appFull = app.buttons.matching(predicate).firstMatch
-            let systemFull = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(predicate).firstMatch
-            // On current runtimes Photos permission can be hosted in the App,
-            // rather than as a SpringBoard Alert. Search actual button labels.
-            if appFull.waitForExistence(timeout: 10) {
-                appFull.tap()
-            } else {
-                XCTAssertTrue(systemFull.waitForExistence(timeout: 15))
-                systemFull.tap()
-            }
-        }
-        XCTAssertTrue(app.cells["photo-cell-0"].waitForExistence(timeout: 30))
-        for index in 0..<12 { app.cells["photo-cell-\(index)"].tap() }
+        captureEnglish(preview: false)
+    }
+
+    @MainActor
+    func testEnglishReleasePreview() {
+        captureEnglish(preview: true)
+    }
+
+    @MainActor
+    private func captureEnglish(preview: Bool) {
+        continueAfterFailure = false
+        let app = launchGate(false)
+        if !preview { keep(app, "setup") }
+        let dialog = prompt(app)
+        if !preview { keep(app, "permission-prompt") }
+        fullChoice(dialog).tap()
+        XCTAssertTrue(app.collectionViews["photo-grid"].waitForExistence(timeout: 45))
+        app.selectStoreFixturePages()
         keep(app, "selection")
-        app.buttons["selection-confirm"].tap()
-        XCTAssertTrue(app.buttons["processing-start"].waitForExistence(timeout: 15))
+        app.storeTarget("selection-confirm").tap()
+        let process = app.storeTarget("processing-start")
+        Thread.sleep(forTimeInterval: 1)
         keep(app, "review")
-        app.buttons["processing-start"].tap()
-        XCTAssertTrue(app.buttons["archive-start"].waitForExistence(timeout: 120))
-        keep(app, "prepared")
-        app.buttons["archive-start"].tap()
-        XCTAssertTrue(app.staticTexts["archive-phase"].waitForExistence(timeout: 10))
-        keep(app, "building")
-        XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 180))
-        XCTAssertTrue(app.buttons["export-discard-work"].exists)
-        XCTAssertFalse(app.buttons["export-delete-sources"].exists)
-        XCTAssertEqual(app.buttons["export-share-zip"].label, "Share AI ZIP")
+        process.tap()
+        let start = app.storeTarget("archive-start", timeout: 120)
+        if !preview { keep(app, "prepared") }
+        start.tap()
+        if !preview {
+            XCTAssertTrue(app.staticTexts["archive-phase"].waitForExistence(timeout: 30))
+            keep(app, "building")
+        }
+        app.requireStoreReady(zipLabel: "Share AI ZIP")
         keep(app, "ready")
-        app.buttons["export-share-zip"].tap()
-        Thread.sleep(forTimeInterval: 3)
-        XCTAssertFalse(app.staticTexts["export-error"].exists)
-        // Native activity content is verified in the actual screen capture, not
-        // through App-only accessibility (the activity UI is remotely hosted).
-        keep(app, "share")
-        // Cancel the native sheet; never copy/send or pretend it completed.
-        let close = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Close", "Cancel")).firstMatch
-        if close.exists { close.tap() } else { app.swipeDown() }
-        XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["export-delete-sources"].exists)
-        XCTAssertTrue(app.buttons["View PDF"].exists)
-        app.buttons["View PDF"].tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 15))
-        Thread.sleep(forTimeInterval: 3)
+        app.openStorePDF(label: "View PDF", done: "Done")
         keep(app, "pdf")
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 15))
+        captureShareAndCancel(app)
+        XCTAssertFalse(app.buttons["export-delete-sources"].exists)
+    }
+
+    @MainActor
+    private func captureShareAndCancel(_ app: XCUIApplication) {
+        app.buttons["export-share-zip"].tap()
+        // A remote activity controller can take much longer than the original
+        // three-second sleep. Never tap a share target or the underlying PDF.
+        let close = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@ OR label == %@",
+            "header.closeButton", "Close", "Cancel"
+        )).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.staticTexts["export-error"].exists)
+        keep(app, "share")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 30))
+        _ = app.storeTarget("export-share-zip")
         XCTAssertFalse(app.buttons["export-delete-sources"].exists)
     }
 

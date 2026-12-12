@@ -3,6 +3,19 @@ import XCTest
 @testable import SelectionCore
 
 final class SelectionStateTests: XCTestCase {
+    func testEditedDatesKeepOriginalSelectionIndices() {
+        var state = SelectionState()
+        let day = Date(timeIntervalSince1970: 1)
+        _ = state.toggle(identifier: "removed", creationDate: nil)
+        _ = state.toggle(identifier: "removed", creationDate: nil)
+        _ = state.toggle(identifier: "first", creationDate: nil)
+        _ = state.toggle(identifier: "second", creationDate: day)
+        state.refreshDate(day, for: "first")
+        state.refreshDate(day, for: "removed")
+        XCTAssertEqual(state.orderedPhotos.map(\.localIdentifier), ["first", "second"])
+        XCTAssertEqual(state.orderedPhotos.map(\.selectionIndex), [2, 3])
+    }
+
     func testChronologicalOrderingKeepsSelectionOrderForTiesAndNil() {
         var state = SelectionState()
         let early = Date(timeIntervalSince1970: 100)

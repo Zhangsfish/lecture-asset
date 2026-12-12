@@ -28,6 +28,16 @@ enum PageFailure: String, Codable, Sendable {
     case checkpointInvalid
 }
 
+/// Only persisted in the private checkpoint. PhotoKit can keep an identifier
+/// across edits, even though the archived still no longer reflects the source.
+struct SourceRevision: Codable, Equatable, Sendable {
+    let modificationTime: TimeInterval?
+
+    init(modificationDate: Date?) {
+        modificationTime = modificationDate?.timeIntervalSinceReferenceDate
+    }
+}
+
 struct JobPage: Codable, Identifiable, Sendable {
     var pageIndex: Int
     let assetIdentifier: String // Private ledger only. Never export into portable files or diagnostics.
@@ -41,6 +51,7 @@ struct JobPage: Codable, Identifiable, Sendable {
     var height: Int?
     var jpegBytes: Int?
     var sha256: String?
+    var sourceRevision: SourceRevision? // Absent in older checkpoints.
     var memoryBytesPeakPage: UInt64?
     var memoryBytesAfterPage: UInt64?
 
@@ -67,6 +78,12 @@ struct ProcessingJob: Codable, Identifiable, Sendable {
     var totalCount: Int { pages.count }
     var failedPage: JobPage? { pages.first { $0.phase == .failed } }
     var nextPage: JobPage? { pages.first { $0.phase == .pending } }
+    var canRemoveFailedPage: Bool {
+        guard phase == .failed, pages.count > 1,
+              let index = pages.firstIndex(where: { $0.phase == .failed }) else { return false }
+        // A restored job can have valid, numbered JPEGs after a damaged page.
+        return !pages.dropFirst(index + 1).contains { $0.phase == .completed }
+    }
 
     init(pages: [JobPage]) {
         id = UUID()
@@ -141,7 +158,11 @@ enum JobStore {
         let jobs = try directories.compactMap { directory -> ProcessingJob? in
             let stateURL = directory.appending(path: "job.json")
             guard FileManager.default.fileExists(atPath: stateURL.path) else { return nil }
-            return try decoder.decode(ProcessingJob.self, from: Data(contentsOf: stateURL))
+            let job = try decoder.decode(ProcessingJob.self, from: Data(contentsOf: stateURL))
+            guard directory.lastPathComponent == job.id.uuidString else {
+                throw SourceCleanupFailure.invalidLedger
+            }
+            return job
         }
         return jobs.max { $0.createdAt < $1.createdAt }
     }

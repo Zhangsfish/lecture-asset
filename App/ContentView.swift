@@ -25,7 +25,12 @@ struct ContentView: View {
                 } else if processor.job != nil {
                     ProcessingView(model: processor)
                 } else if processor.storageFailed {
-                    Text("processing.storageFailed").padding()
+                    VStack(spacing: 16) {
+                        Text("processing.storageFailed")
+                        Button("processing.retryRestore") { processor.retryRestore() }
+                            .buttonStyle(PrimaryAction())
+                    }
+                    .padding()
                 } else if model.authorization == .authorized {
                     gallery
                 } else {
@@ -33,11 +38,23 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("app.title")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { LectureMark() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("about.title", systemImage: "info.circle") { showingAbout = true }
                         .accessibilityIdentifier("about-open")
                 }
+            }
+        }
+        .tint(.lectureBlue)
+        .alert("selection.changed", isPresented: $model.showLibraryChange) {
+            Button("common.ok", role: .cancel) {}
+        }
+        .onChange(of: processor.job?.id) { previous, current in
+            if previous != nil && current == nil {
+                // Successful cleanup intentionally removes the just-processed photos.
+                model.refreshAuthorization(notifySelectionChanges: false)
             }
         }
         .sheet(isPresented: $showingAbout) { AboutSupportView() }
@@ -48,37 +65,34 @@ struct ContentView: View {
             showingTutorial = processor.job == nil && !processor.storageFailed && model.authorization == .notDetermined
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.refreshAuthorization() }
+            if phase == .active { model.refreshAuthorization(notifySelectionChanges: processor.job == nil) }
             if phase == .background { processor.pauseAfterCurrentPage() }
         }
     }
 
     private var gallery: some View {
-        VStack(spacing: 0) {
-            Text("selection.hint")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(8)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("selection.title").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("selection.hint").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
             PhotoGridView(model: model)
+                .overlay {
+                    if model.assets?.count == 0 {
+                        ContentUnavailableView("selection.empty", systemImage: "photo.on.rectangle")
+                    }
+                }
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                (Text("selection.selected") + Text(" \(model.selection.count)/200"))
-                    .font(.subheadline.monospacedDigit())
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            BatchBar(count: model.selection.count) {
                 NavigationLink {
                     ConfirmationView(model: model, processor: processor)
                 } label: {
                     Text("selection.confirm")
-                        .frame(maxWidth: .infinity)
                 }
-                .disabled(model.selection.count == 0)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
                 .accessibilityIdentifier("selection-confirm")
             }
-            .padding()
-            .background(.regularMaterial)
         }
         .overlay(alignment: .top) {
             if model.showsSelectionLimit {
@@ -101,33 +115,39 @@ struct ContentView: View {
     }
 
     private var permissionGate: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 50))
-            Text("permission.title")
-                .font(.title2.bold())
-            Text(model.authorization == .notDetermined ? "permission.explanation" :
-                 model.authorization == .restricted ? "permission.restricted" : "permission.blocked")
-                .multilineTextAlignment(.center)
-            switch model.authorization {
-            case .notDetermined:
-                Button("permission.allow") { model.requestFullAccess() }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("permission-allow")
-            case .limited, .denied:
-                Button("permission.settings") {
-                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                    UIApplication.shared.open(url)
+        ScrollView {
+            VStack(spacing: 18) {
+                LectureCover(url: nil)
+                Text("permission.title")
+                    .font(.title.bold()).multilineTextAlignment(.center)
+                Text(model.authorization == .notDetermined ? "permission.explanation" :
+                     model.authorization == .restricted ? "permission.restricted" : "permission.blocked")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                switch model.authorization {
+                case .notDetermined:
+                    Button("permission.allow") { model.requestFullAccess() }
+                        .buttonStyle(PrimaryAction())
+                        .accessibilityIdentifier("permission-allow")
+                case .limited, .denied:
+                    Button("permission.settings") {
+                        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                        UIApplication.shared.open(url)
+                    }
+                    .buttonStyle(PrimaryAction())
+                case .restricted:
+                    EmptyView()
+                case .authorized:
+                    EmptyView()
+                @unknown default:
+                    Text("permission.blocked")
                 }
-                .buttonStyle(.borderedProminent)
-            case .restricted:
-                EmptyView()
-            case .authorized:
-                EmptyView()
-            @unknown default:
-                Text("permission.blocked")
             }
+            .padding(28)
+            .frame(maxWidth: 520)
         }
-        .padding(32)
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.center, for: .alignment)
+        .background(Color.desk)
     }
 }

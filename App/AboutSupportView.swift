@@ -52,6 +52,7 @@ struct AboutSupportView: View {
                 }
             }
         }
+        .tint(.lectureBlue)
         .accessibilityIdentifier("about-view")
         .sheet(isPresented: $showingTutorial) { TutorialView() }
     }

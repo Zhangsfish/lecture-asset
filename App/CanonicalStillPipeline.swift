@@ -13,6 +13,7 @@ struct PageOutput: Sendable {
     let sha256: String
     let memoryBytesPeakPage: UInt64?
     let memoryBytesAfterPage: UInt64?
+    var sourceRevision: SourceRevision?
 }
 
 struct PageProcessingError: Error, Sendable {
@@ -34,7 +35,8 @@ actor CanonicalStillPipeline: StillPageProcessing {
             jpegBytes: encoded.jpegBytes,
             sha256: encoded.sha256,
             memoryBytesPeakPage: encoded.memoryBytesPeakPage,
-            memoryBytesAfterPage: Self.currentFootprintBytes()
+            memoryBytesAfterPage: Self.currentFootprintBytes(),
+            sourceRevision: encoded.sourceRevision
         )
     }
 
@@ -49,9 +51,11 @@ actor CanonicalStillPipeline: StillPageProcessing {
 
         let (data, orientation) = try await Self.currentStill(for: asset)
         let destinationURL = try JobStore.imageURL(for: page, in: job)
-        return try autoreleasepool {
+        var output = try autoreleasepool {
             try Self.writeJPEG(data: data, orientation: orientation, to: destinationURL)
         }
+        output.sourceRevision = SourceRevision(modificationDate: asset.modificationDate)
+        return output
     }
 
     private static func currentStill(for asset: PHAsset) async throws -> (Data, CGImagePropertyOrientation) {

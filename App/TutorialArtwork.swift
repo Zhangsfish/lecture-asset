@@ -7,7 +7,7 @@ struct TutorialArtwork: View {
     let scene: Int
     let time: Double
     static let duration = 3.0
-    private let ink = Color(red: 0.15, green: 0.30, blue: 0.80)
+    private let ink = Color.lectureBlue
     private let mint = Color(red: 0.18, green: 0.57, blue: 0.43)
 
     var body: some View {

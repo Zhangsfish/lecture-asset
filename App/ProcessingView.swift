@@ -18,9 +18,12 @@ struct ProcessingView: View {
         Group {
             if let job = model.job {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(spacing: 18) {
+                        if job.sourcesDeleted != true {
+                            LectureCover(url: job.pages.first.flatMap { model.imageURL(for: $0) })
+                        }
                         if job.phase != .completed || archive.state?.jobId != job.id {
-                            Text(phaseKey(for: job.phase)).font(.title2.bold())
+                            Text(phaseKey(for: job.phase)).font(.title.bold())
                                 .accessibilityIdentifier("processing-phase")
                         }
                         if job.phase != .completed {
@@ -39,7 +42,7 @@ struct ProcessingView: View {
                         if job.sourcesDeleted == true {
                             Text("export.photosDeletedCleanupPending")
                             Button("export.retryPurge") { model.retryPurgeAfterPhotoDeletion() }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(PrimaryAction())
                         }
                         if job.phase == .processing {
                             Button(model.pauseRequested ? "processing.pausePending" : "processing.pause") {
@@ -49,13 +52,13 @@ struct ProcessingView: View {
                         }
                         if job.phase == .paused {
                             Button("processing.resume") { model.resume() }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(PrimaryAction())
                         }
                         if let failed = job.failedPage {
                             Text(failureKey(for: failed.failure)).foregroundStyle(.red)
                             Button("processing.retry") { model.retryFailedPage() }
-                                .buttonStyle(.borderedProminent)
-                            if job.pages.count > 1 {
+                                .buttonStyle(PrimaryAction())
+                            if job.canRemoveFailedPage {
                                 Button("processing.removeFailed", role: .destructive) {
                                     showingRemoveConfirmation = true
                                 }
@@ -64,15 +67,20 @@ struct ProcessingView: View {
                         if job.phase == .completed && job.sourcesDeleted != true {
                             if let archiveState = archive.state, archiveState.jobId == job.id {
                                 Text(archiveKey(for: archiveState.phase))
-                                    .font(.title2.bold())
+                                    .font(.title.bold())
                                     .accessibilityIdentifier("archive-phase")
                                 if archiveState.phase == .processing {
-                                    Text("archive.processingDetail")
-                                    ProgressView(value: Double(archiveState.completedOCRCount),
-                                                 total: Double(job.totalCount))
-                                    Text("\(archiveState.completedOCRCount) / \(job.totalCount)")
-                                        .font(.footnote.monospacedDigit())
-                                        .accessibilityIdentifier("archive-progress")
+                                    if archiveState.completedOCRCount == job.totalCount {
+                                        ProgressView("archive.finishing")
+                                            .accessibilityIdentifier("archive-progress")
+                                    } else {
+                                        Text("archive.processingDetail").foregroundStyle(.secondary)
+                                        ProgressView(value: Double(archiveState.completedOCRCount),
+                                                     total: Double(job.totalCount))
+                                        Text("\(archiveState.completedOCRCount) / \(job.totalCount)")
+                                            .font(.footnote.monospacedDigit())
+                                            .accessibilityIdentifier("archive-progress")
+                                    }
                                 }
                                 if archiveState.phase == .failed {
                                     Text("archive.failedDetail").foregroundStyle(.red)
@@ -88,68 +96,21 @@ struct ProcessingView: View {
                                         .accessibilityIdentifier("archive-safe-failure")
                                     }
                                     Button("archive.retry") { archive.startOrRetry(job: job) }
-                                        .buttonStyle(.borderedProminent)
+                                        .buttonStyle(PrimaryAction())
                                 }
                                 if archiveState.phase == .paused {
                                     Button("archive.resume") { archive.startOrRetry(job: job) }
-                                        .buttonStyle(.borderedProminent)
+                                        .buttonStyle(PrimaryAction())
                                 }
                                 if archiveState.phase == .ready {
-                                    Text("archive.readyDetail")
-                                    if archiveState.zipShareReceipt?.externalSaveConfirmed == true,
-                                       let summary = archive.deletionSummary {
-                                        Button(role: .destructive) {
-                                            Task {
-                                                pendingDeleteSummary = await archive.refreshDeletionEligibility(job: job)
-                                                showingDeleteConfirmation = pendingDeleteSummary != nil
-                                            }
-                                        } label: {
-                                            Text("export.deleteSources") + Text(" \(summary.count)")
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(.red)
-                                        .disabled(archive.exportBusy)
-                                        .accessibilityIdentifier("export-delete-sources")
-                                    } else if archiveState.zipShareReceipt?.reportedCompleted == true,
-                                              archiveState.zipShareReceipt?.externalSaveConfirmed != true {
-                                        Button("export.confirmSaved") { showingSaveConfirmation = true }
-                                            .buttonStyle(.borderedProminent)
-                                            .disabled(archive.exportBusy)
-                                            .accessibilityIdentifier("export-confirm-saved")
-                                    } else if archiveState.zipShareReceipt?.externalSaveConfirmed != true {
-                                        Button("export.shareZIP") {
-                                            Task { presentedShare = await archive.prepareShare(kind: .zip, job: job) }
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .disabled(archive.exportBusy)
-                                        .accessibilityIdentifier("export-share-zip")
-                                    }
-                                    if archiveState.zipShareReceipt?.externalSaveConfirmed == true {
-                                        if archive.deletionSummary == nil {
-                                            Text("export.cleanupLockedHint")
-                                                .font(.footnote)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Divider()
-                                    if archiveState.zipShareReceipt?.reportedCompleted == true {
-                                        Button("export.shareZIP") {
-                                            Task { presentedShare = await archive.prepareShare(kind: .zip, job: job) }
-                                        }
-                                        .disabled(archive.exportBusy)
-                                        .accessibilityIdentifier("export-share-zip")
-                                    }
-                                    Button("archive.previewPDF") { showingPDF = true }
-                                    Button("export.sharePDF") {
-                                        Task { presentedShare = await archive.prepareShare(kind: .pdf, job: job) }
-                                    }
-                                    .disabled(archive.exportBusy)
-                                    .accessibilityIdentifier("export-share-pdf")
+                                    files(job: job, state: archiveState)
                                 }
-                            } else if !archive.isBusy {
-                                Text("processing.completeDetail")
+                            } else if archive.isBusy {
+                                ProgressView("archive.verifying")
+                            } else {
+                                Text("processing.completeDetail").foregroundStyle(.secondary)
                                 Button("archive.start") { archive.startOrRetry(job: job) }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(PrimaryAction())
                                     .accessibilityIdentifier("archive-start")
                             }
                         }
@@ -165,29 +126,35 @@ struct ProcessingView: View {
                             Button("export.discardWorkCopy") {
                                 showingDiscardConfirmation = true
                             }
-                            .buttonStyle(.bordered)
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
                             .disabled(archive.isBusy || archive.exportBusy)
                             .accessibilityIdentifier("export-discard-work")
                         }
                     }
-                    .padding()
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 500)
+                    .padding(.horizontal, 20).padding(.vertical, 18)
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .background(Color.desk)
             }
         }
         .navigationTitle(model.job?.phase == .completed ? "" : "processing.title")
-        .confirmationDialog("processing.removeConfirm", isPresented: $showingRemoveConfirmation) {
+        .confirmationDialog("processing.removeConfirm", isPresented: $showingRemoveConfirmation, titleVisibility: .visible) {
             Button("processing.removeFailed", role: .destructive) {
                 model.removeFailedPage()
             }
         }
-        .confirmationDialog("export.saveConfirmTitle", isPresented: $showingSaveConfirmation) {
+        .confirmationDialog("export.saveConfirmTitle", isPresented: $showingSaveConfirmation, titleVisibility: .visible) {
             if let job = model.job {
                 Button("export.saveConfirmAction") {
                     Task { await archive.confirmExternalSave(job: job) }
                 }
             }
         }
-        .confirmationDialog("export.deleteConfirmTitle", isPresented: $showingDeleteConfirmation) {
+        .confirmationDialog("export.deleteConfirmTitle", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
             if let job = model.job, pendingDeleteSummary != nil {
                 Button("export.deleteConfirmAction", role: .destructive) {
                     Task { await archive.deleteSourcesAfterConfirmation(job: job, processor: model) }
@@ -200,7 +167,7 @@ struct ProcessingView: View {
                 Text("export.deleteICloudWarning")
             }
         }
-        .confirmationDialog("export.discardConfirmTitle", isPresented: $showingDiscardConfirmation) {
+        .confirmationDialog("export.discardConfirmTitle", isPresented: $showingDiscardConfirmation, titleVisibility: .visible) {
             Button("export.discardConfirmAction", role: .destructive) {
                 model.discardWorkCopyKeepingPhotos()
             }
@@ -233,6 +200,105 @@ struct ProcessingView: View {
                 Task { await archive.refreshDeletionEligibility(job: job) }
             }
         }
+    }
+
+    @ViewBuilder
+    private func files(job: ProcessingJob, state: ArchiveState) -> some View {
+        let shared = state.zipShareReceipt?.reportedCompleted == true
+        let saved = state.zipShareReceipt?.externalSaveConfirmed == true
+        Text(saved ? "export.savedConfirmed" : shared ? "export.shareCompleted" : "archive.readyDetail")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        VStack(spacing: 12) {
+            fileTitle("AI ZIP", symbol: "doc.zipper", color: .lectureBlue, detail: "export.zipDetail")
+            Button {
+                Task { presentedShare = await archive.prepareShare(kind: .zip, job: job) }
+            } label: {
+                Label("export.shareZIP", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.headline)
+                    .foregroundStyle(shared ? Color.lectureBlue : .white)
+                    .background(shared ? Color.lectureBlue.opacity(0.10) : Color(red: 0.15, green: 0.33, blue: 0.60),
+                                in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("export-share-zip")
+        }
+        .padding(16)
+        .background(Color.paper, in: RoundedRectangle(cornerRadius: 22))
+        .disabled(archive.exportBusy)
+
+        VStack(spacing: 12) {
+            fileTitle("PDF", symbol: "doc.richtext", color: .orange, detail: "export.pdfDetail")
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack { pdfButtons(job: job) }.fixedSize(horizontal: true, vertical: false)
+                VStack { pdfButtons(job: job) }
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(16)
+        .background(Color.paper, in: RoundedRectangle(cornerRadius: 22))
+        .disabled(archive.exportBusy)
+
+        if saved {
+            if let summary = archive.deletionSummary {
+                Button(role: .destructive) {
+                    Task {
+                        pendingDeleteSummary = await archive.refreshDeletionEligibility(job: job)
+                        showingDeleteConfirmation = pendingDeleteSummary != nil
+                    }
+                } label: {
+                    Text("export.deleteSources") + Text(verbatim: " \(summary.count)")
+                }
+                .frame(minHeight: 44)
+                .disabled(archive.exportBusy)
+                .accessibilityIdentifier("export-delete-sources")
+            } else if archive.exportError != nil && !archive.exportBusy {
+                Button("export.recheckSources") {
+                    Task { await archive.retryDeletionCheck(job: job) }
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("export-recheck-sources")
+            } else {
+                Text("export.cleanupLockedHint").font(.footnote).foregroundStyle(.secondary)
+            }
+        } else if shared {
+            Button("export.confirmSaved") { showingSaveConfirmation = true }
+                .buttonStyle(PrimaryAction())
+                .disabled(archive.exportBusy)
+                .accessibilityIdentifier("export-confirm-saved")
+        }
+    }
+
+    private func fileTitle(_ name: String, symbol: String, color: Color, detail: LocalizedStringKey) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.medium))
+                .foregroundStyle(color)
+                .frame(width: 48, height: 52)
+                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: name).font(.title3.bold())
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func pdfButtons(job: ProcessingJob) -> some View {
+        Button("archive.previewPDF", systemImage: "book") { showingPDF = true }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 8)
+        Button("export.sharePDF", systemImage: "square.and.arrow.up") {
+            Task { presentedShare = await archive.prepareShare(kind: .pdf, job: job) }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 8)
+        .accessibilityIdentifier("export-share-pdf")
     }
 
     private func exportErrorKey(for error: SourceCleanupFailure) -> LocalizedStringKey {

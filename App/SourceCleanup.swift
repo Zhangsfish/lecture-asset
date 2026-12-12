@@ -65,6 +65,13 @@ enum ExactSourceSet {
             throw SourceCleanupFailure.missingAsset
         }
     }
+
+    static func validateRevision(of page: JobPage, modificationDate: Date?, isLivePhoto: Bool) throws {
+        guard page.isLivePhoto == isLivePhoto else { throw SourceCleanupFailure.missingAsset }
+        if let expected = page.sourceRevision, expected != SourceRevision(modificationDate: modificationDate) {
+            throw SourceCleanupFailure.missingAsset
+        }
+    }
 }
 
 struct SourceDeletionSummary: Sendable, Equatable {
@@ -119,8 +126,13 @@ enum PhotoKitSourceDeletion {
         fetched.enumerateObjects { asset, _, _ in assets.append(asset) }
         try ExactSourceSet.validateFetched(requested: identifiers,
                                             fetched: assets.map(\.localIdentifier))
-        guard assets.allSatisfy({ $0.mediaType == .image }) else {
-            throw SourceCleanupFailure.missingAsset
+        let pages = Dictionary(uniqueKeysWithValues: job.pages.map { ($0.assetIdentifier, $0) })
+        for asset in assets {
+            guard asset.mediaType == .image, let page = pages[asset.localIdentifier] else {
+                throw SourceCleanupFailure.missingAsset
+            }
+            try ExactSourceSet.validateRevision(of: page, modificationDate: asset.modificationDate,
+                                                isLivePhoto: asset.mediaSubtypes.contains(.photoLive))
         }
         return assets
     }

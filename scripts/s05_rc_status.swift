@@ -49,12 +49,15 @@ func write(_ safe: [String: Any], _ path: String) throws {
     try data.write(to: URL(fileURLWithPath: path), options: .atomic)
 }
 
-let configURL = URL(fileURLWithPath: "reports/S05/age-removal-2026-11-09/round-01/candidate.json")
+let args = CommandLine.arguments
+let preview = args.count == 4 && ["preview-preflight", "preview-poll"].contains(args[2])
+let expectedAudience = preview ? "INTERNAL_ONLY" : "APP_STORE_ELIGIBLE"
+let configURL = URL(fileURLWithPath: preview ? "scripts/internal-preview.json" :
+    "reports/S05/age-removal-2026-11-09/round-01/candidate.json")
 let configData = try Data(contentsOf: configURL)
 let config = try JSONSerialization.jsonObject(with: configData) as! [String: String]
 let candidateBuild = config["build"]!
 let candidateVersion = config["version"]!
-let args = CommandLine.arguments
 if args.count == 3 && args[1] == "--self-test" {
     do {
         try requireUnusedBuild(0)
@@ -71,7 +74,7 @@ if args.count == 3 && args[1] == "--self-test" {
         exit(0)
     } catch { print("S05_RC_PREFLIGHT_SELF_TEST_FAILED"); exit(1) }
 }
-guard args.count == 4, ["preflight", "poll", "once"].contains(args[2]),
+guard args.count == 4, preview || ["preflight", "poll", "once"].contains(args[2]),
       let keyID = ProcessInfo.processInfo.environment["APP_STORE_CONNECT_KEY_ID"],
       let issuer = ProcessInfo.processInfo.environment["APP_STORE_CONNECT_ISSUER_ID"] else {
     print("S05_RC_ASC_UNCONFIRMED configuration"); exit(1)
@@ -83,7 +86,7 @@ do {
                               URLQueryItem(name: "limit", value: "2")], try bearer(key, keyID, issuer))
     guard let items = apps["data"] as? [[String: Any]], items.count == 1,
           let appID = items[0]["id"] as? String, appID == config["app_id"] else { throw RCAPIError(code: "APP_NOT_UNIQUE") }
-    let mode = args[2]
+    let mode = preview ? String(args[2].dropFirst("preview-".count)) : args[2]
     let attempts = mode == "poll" ? 40 : 1
     for attempt in 0..<attempts {
         let response = try get("builds", [
@@ -114,20 +117,20 @@ do {
                 "appReview": "NOT_SUBMITTED_BY_THIS_WORKFLOW"]
             try write(safe, args[3])
             if mode == "preflight" { print("S05_RC_BUILD_ALREADY_EXISTS_NO_UPLOAD"); exit(2) }
-            if audience == "INTERNAL_ONLY" || state == "FAILED" || state == "INVALID" {
+            if (audience != "UNCONFIRMED" && audience != expectedAudience) || state == "FAILED" || state == "INVALID" {
                 print("S05_RC_ASC_REJECTED state=" + state + " audience=" + audience); exit(1)
             }
-            if state == "VALID" && audience == "APP_STORE_ELIGIBLE" {
+            if state == "VALID" && audience == expectedAudience {
                 guard version == candidateVersion, attributes["version"] as? String == candidateBuild,
                       attributes["minOsVersion"] as? String == "18.0",
                       attributes["usesNonExemptEncryption"] as? Bool == false else {
                     throw RCAPIError(code: "VALID_BUILD_METADATA_MISMATCH")
                 }
-                print("S05_RC_ASC_VALID_APP_STORE_ELIGIBLE version=\(candidateVersion) build=\(candidateBuild)"); exit(0)
+                print("S05_RC_ASC_VALID_\(expectedAudience) version=\(candidateVersion) build=\(candidateBuild)"); exit(0)
             }
             print("S05_RC_ASC_PENDING state=" + state + " audience=" + audience)
         } else {
-            try write(["version": "0.1.0", "build": candidateBuild, "processingState": "NOT_VISIBLE",
+            try write(["version": candidateVersion, "build": candidateBuild, "processingState": "NOT_VISIBLE",
                        "buildAudienceType": "UNCONFIRMED", "queryMode": mode,
                        "buildNumberAvailable":mode == "preflight", "queryDate":ISO8601DateFormatter().string(from:Date()),
                        "queryScope":"Exact app and candidate build; recheck immediately before upload"], args[3])

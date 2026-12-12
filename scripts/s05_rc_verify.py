@@ -46,9 +46,9 @@ def capture(command):
     return result.stdout
 
 
-def metadata(info):
-    expected = {"CFBundleIdentifier": BUNDLE, "CFBundleShortVersionString": VERSION,
-                "CFBundleVersion": BUILD, "MinimumOSVersion": "18.0"}
+def metadata(info, candidate=CANDIDATE):
+    expected = {"CFBundleIdentifier": BUNDLE, "CFBundleShortVersionString": candidate["version"],
+                "CFBundleVersion": candidate["build"], "MinimumOSVersion": "18.0"}
     for key, value in expected.items():
         require(info.get(key) == value, "METADATA_MISMATCH_" + key)
     require(info.get("UIDeviceFamily") == [1], "DEVICE_FAMILY_MISMATCH")
@@ -104,7 +104,7 @@ def entitlement_contract(entitlements, profile, team):
             "profile_not_expired": True}
 
 
-def signed(app, ipa, output):
+def signed(app, ipa, output, candidate=CANDIDATE):
     # Profile is decoded first; App entitlement is independently read second.
     profile = plistlib.loads(capture(["security", "cms", "-D", "-i", str(app / "embedded.mobileprovision")]))
     ent = plistlib.loads(capture(["codesign", "-d", "--entitlements", ":-", str(app)]))
@@ -150,7 +150,7 @@ def signed(app, ipa, output):
         info = plistlib.loads((app / "Info.plist").read_bytes())
         require_absent((app / info["CFBundleExecutable"]).read_bytes())
         result["compiled_age_runtime_absent"] = True
-        result["metadata"] = metadata(plistlib.loads((app / "Info.plist").read_bytes()))
+        result["metadata"] = metadata(info, candidate)
         result["privacy"] = privacy(app)
         result["localized_permission_labels"] = labels(app)
     except RCError as error:
@@ -316,6 +316,11 @@ def self_test():
 
 def main():
     mode = sys.argv[1]
+    candidate = CANDIDATE
+    if mode in ("--preview-metadata", "--preview-signed"):
+        candidate = json.loads(Path("scripts/internal-preview.json").read_text(encoding="utf8"))
+        require(candidate["bundle_id"] == BUNDLE and candidate["app_id"] == CANDIDATE["app_id"]
+                and candidate["team_id"] == CANDIDATE["team_id"], "PREVIEW_APP_IDENTITY_MISMATCH")
     if mode == "--provenance":
         result = provenance()
         output = sys.argv[2]
@@ -337,13 +342,13 @@ def main():
         result["independently_audited_candidate"] = False
     elif mode == "--self-test":
         result, output = self_test(), sys.argv[2]
-    elif mode == "--metadata":
+    elif mode in ("--metadata", "--preview-metadata"):
         app = Path(sys.argv[2])
-        result = {"metadata": metadata(plistlib.loads((app / "Info.plist").read_bytes())), "privacy": privacy(app), "localized_permission_labels": labels(app)}
+        result = {"metadata": metadata(plistlib.loads((app / "Info.plist").read_bytes()), candidate), "privacy": privacy(app), "localized_permission_labels": labels(app)}
         output = sys.argv[3]
-    elif mode == "--signed":
+    elif mode in ("--signed", "--preview-signed"):
         output = sys.argv[4]
-        result = signed(Path(sys.argv[2]), Path(sys.argv[3]), output)
+        result = signed(Path(sys.argv[2]), Path(sys.argv[3]), output, candidate)
     else:
         raise RCError("INVALID_MODE")
     Path(output).write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")

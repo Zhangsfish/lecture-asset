@@ -40,6 +40,12 @@ final class ProcessingModel: ObservableObject {
         pauseRequested = true
     }
 
+    func retryRestore() {
+        guard storageFailed, job == nil, !isRestoring, activeTask == nil else { return }
+        isRestoring = true
+        Task { await restore() }
+    }
+
     func retryCheckpoint() {
         guard storageFailed, let current = job, activeTask == nil else { return }
         guard persist(current) else { return }
@@ -67,14 +73,15 @@ final class ProcessingModel: ObservableObject {
     }
 
     func removeFailedPage() {
-        guard var current = job, current.phase == .failed, current.pages.count > 1,
+        guard var current = job, current.canRemoveFailedPage,
               let failedIndex = current.pages.firstIndex(where: { $0.phase == .failed }),
-              !current.pages.dropFirst(failedIndex + 1).contains(where: { $0.phase == .completed }),
               activeTask == nil else { return }
         let failed = current.pages.remove(at: failedIndex)
         // Serial processing means only pending pages follow the failure; no later JPEG needs moving.
         for index in current.pages.indices { current.pages[index].pageIndex = index + 1 }
-        current.phase = current.pages.allSatisfy { $0.phase == .completed } ? .completed : .processing
+        if current.failedPage == nil {
+            current.phase = current.nextPage == nil ? .completed : .processing
+        }
         guard persist(current) else { return }
         if let orphan = try? JobStore.imageURL(for: failed, in: current) {
             try? FileManager.default.removeItem(at: orphan)
@@ -137,7 +144,8 @@ final class ProcessingModel: ObservableObject {
                         changed = true
                     }
                 }
-                if saved.pages.contains(where: { $0.phase == .failed }) {
+                if saved.failedPage != nil {
+                    try ArchiveStore.invalidateFailedPages(in: saved)
                     saved.phase = .failed
                     changed = true
                 } else if saved.phase == .processing {
@@ -148,6 +156,7 @@ final class ProcessingModel: ObservableObject {
                 return saved
             }.value
             job = recovered
+            storageFailed = false
         } catch {
             storageFailed = true
         }
@@ -178,8 +187,12 @@ final class ProcessingModel: ObservableObject {
                     updated.pages[index].height = result.height
                     updated.pages[index].jpegBytes = result.jpegBytes
                     updated.pages[index].sha256 = result.sha256
+                    updated.pages[index].sourceRevision = result.sourceRevision
                     updated.pages[index].memoryBytesPeakPage = result.memoryBytesPeakPage
                     updated.pages[index].memoryBytesAfterPage = result.memoryBytesAfterPage
+                    // A restore can uncover several corrupt pages. Each needs
+                    // its own retry or explicit removal before archive creation.
+                    if updated.failedPage != nil { updated.phase = .failed }
                     guard persist(updated) else { return } // Per-page checkpoint before continuing.
                 } catch {
                     guard var failed = job,

@@ -38,13 +38,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allow full access to select and later clean up this batch."
+            "value": "Full access lets you select lecture photos and, if you choose, delete those originals after saving."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "允许完整访问，用于选择和清理本批照片。"
+            "value": "完整访问可用于批量选择讲座照片。保存后，你还可以选择删除这批原照片。"
           }
         }
       }
@@ -134,13 +134,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to select; press and drag to sweep, up to 200 photos."
+            "value": "Tap or press and drag to select up to 200 photos."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点按选择；长按并滑动可连续选择，最多 200 张"
+            "value": "点按选择，或长按滑动连选，最多 200 张。"
           }
         }
       }
@@ -637,6 +637,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法保存或恢复任务检查点。继续前请检查设备存储空间。"
+          }
+        }
+      }
+    },
+    "processing.retryRestore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try restoring again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新恢复任务"
           }
         }
       }
@@ -1265,6 +1281,22 @@
         }
       }
     },
+    "export.recheckSources": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck ZIP and source photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核对 ZIP 和原照片"
+          }
+        }
+      }
+    },
     "export.retryPurge": {
       "localizations": {
         "en": {
@@ -1350,13 +1382,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A frozen source photo is missing or duplicated. Deletion was not started; App files are retained."
+            "value": "A source photo is missing, changed or duplicated. Deletion was stopped. App files are retained."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "有原照片缺失或重复。未开始删除，App 文件已保留。"
+            "value": "有原照片缺失、变更或重复。已停止删除，App 文件已保留。"
           }
         }
       }
@@ -2173,6 +2205,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "错误代码（供支持排查）"
+          }
+        }
+      }
+    },
+    "selection.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择照片"
+          }
+        }
+      }
+    },
+    "selection.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No photos yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册里还没有照片"
+          }
+        }
+      }
+    },
+    "selection.changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your photo library changed. Review your selection again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册有变化，请重新检查所选照片。"
+          }
+        }
+      }
+    },
+    "confirm.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back to select photos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请返回选择照片。"
+          }
+        }
+      }
+    },
+    "archive.finishing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assembling files and checking every page…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在打包文件并逐页校验…"
+          }
+        }
+      }
+    },
+    "archive.verifying": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking saved files…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在核对已保存的文件…"
+          }
+        }
+      }
+    },
+    "export.zipDetail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-resolution pages and a text index"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全分辨率页图和文字索引"
+          }
+        }
+      }
+    },
+    "export.pdfDetail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For reading and review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随时翻阅讲座内容"
           }
         }
       }

@@ -57,6 +57,30 @@ final class S03CleanupTests: XCTestCase {
             sha256: identity.sha256, fileNumber: identity.fileNumber + 1)))
     }
 
+    func testSourceRevisionRejectsEditsAndLivePhotoChangesAcrossRelaunch() throws {
+        let timestamp = Date(timeIntervalSinceReferenceDate: 750_000_000.12345)
+        var source = page(1, identifier: "synthetic", live: true)
+        // Existing jobs have no revision stamp and retain the old identifier checks.
+        let oldPage = try JSONDecoder().decode(JobPage.self, from: JSONEncoder().encode(source))
+        XCTAssertNil(oldPage.sourceRevision)
+        XCTAssertNoThrow(try ExactSourceSet.validateRevision(of: oldPage, modificationDate: timestamp,
+                                                            isLivePhoto: true))
+
+        source.sourceRevision = SourceRevision(modificationDate: timestamp)
+        let restored = try JSONDecoder().decode(JobPage.self, from: JSONEncoder().encode(source))
+        XCTAssertNoThrow(try ExactSourceSet.validateRevision(of: restored, modificationDate: timestamp,
+                                                            isLivePhoto: true))
+        XCTAssertThrowsError(try ExactSourceSet.validateRevision(of: restored,
+            modificationDate: timestamp.addingTimeInterval(1), isLivePhoto: true))
+        XCTAssertThrowsError(try ExactSourceSet.validateRevision(of: restored, modificationDate: nil,
+                                                                isLivePhoto: true))
+        XCTAssertThrowsError(try ExactSourceSet.validateRevision(of: restored, modificationDate: timestamp,
+                                                                isLivePhoto: false))
+        source.sourceRevision = SourceRevision(modificationDate: nil)
+        XCTAssertThrowsError(try ExactSourceSet.validateRevision(of: source, modificationDate: timestamp,
+                                                                isLivePhoto: true))
+    }
+
     func testFrozenExactSetRejectsDuplicatesMissingAndUnrelatedAssets() throws {
         let first = page(1, identifier: "synthetic-a", live: true)
         let second = page(2, identifier: "synthetic-b", live: false)
