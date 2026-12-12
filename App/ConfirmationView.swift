@@ -30,24 +30,25 @@ struct ConfirmationView: View {
                                     Button {
                                         model.removeOnConfirm(entry.localIdentifier)
                                     } label: {
-                                        ConfirmationThumbnail(asset: asset)
-                                            .id(asset.modificationDate)
-                                            .aspectRatio(1, contentMode: .fill)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                                            .overlay(alignment: .bottomLeading) {
+                                        VStack(spacing: 5) {
+                                            ConfirmationThumbnail(asset: asset)
+                                                .id(asset.modificationDate)
+                                                .aspectRatio(1, contentMode: .fit)
+                                            HStack {
                                                 Text(verbatim: String(format: "%02d", index + 1))
                                                     .font(.caption.bold().monospacedDigit())
-                                                    .padding(.horizontal, 7).padding(.vertical, 3)
-                                                    .foregroundStyle(.white)
-                                                    .background(.black.opacity(0.68), in: Capsule())
-                                                    .padding(6)
-                                            }
-                                            .overlay(alignment: .topTrailing) {
+                                                    .foregroundStyle(Color.lectureBlue)
+                                                Spacer()
                                                 Image(systemName: "xmark.circle.fill")
-                                                    .font(.title2)
-                                                    .foregroundStyle(.white, .black.opacity(0.7))
-                                                    .padding(4)
+                                                    .font(.body)
+                                                    .foregroundStyle(.secondary)
                                             }
+                                            .padding(.horizontal, 5)
+                                            .padding(.bottom, 3)
+                                        }
+                                        .padding(5)
+                                        .background(Color.desk, in: RoundedRectangle(cornerRadius: 12))
+                                        .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(Text("confirm.remove") + Text(verbatim: " \(index + 1)"))
@@ -94,7 +95,7 @@ private struct ConfirmationThumbnail: View {
         GeometryReader { geometry in
             Group {
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Image(uiImage: image).resizable().scaledToFit()
                 } else {
                     Rectangle().fill(.quaternary)
                 }
@@ -108,7 +109,7 @@ private struct ConfirmationThumbnail: View {
                 let scale = UIScreen.main.scale
                 let size = CGSize(width: geometry.size.width * scale, height: geometry.size.height * scale)
                 request = PHImageManager.default().requestImage(for: asset, targetSize: size,
-                    contentMode: .aspectFill, options: options) { result, _ in
+                    contentMode: .aspectFit, options: options) { result, _ in
                     DispatchQueue.main.async { if let result { image = result } }
                 }
             }

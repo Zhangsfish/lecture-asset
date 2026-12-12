@@ -60,7 +60,7 @@ final class S05StoreScreenshotsUITests: XCTestCase {
         }
         app.requireStoreReady(zipLabel: "Share AI ZIP")
         keep(app, "ready")
-        if !preview { captureShareAndCancel(app) }
+        captureShareAndCancel(app)
         app.openStorePDF(label: "View PDF", done: "Done")
         keep(app, "pdf")
         app.buttons["Done"].tap()
@@ -71,15 +71,18 @@ final class S05StoreScreenshotsUITests: XCTestCase {
     @MainActor
     private func captureShareAndCancel(_ app: XCUIApplication) {
         app.buttons["export-share-zip"].tap()
-        Thread.sleep(forTimeInterval: 3)
+        // A remote activity controller can take much longer than the original
+        // three-second sleep. Never tap a share target or the underlying PDF.
+        let close = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@ OR label == %@",
+            "header.closeButton", "Close", "Cancel"
+        )).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 60))
         XCTAssertFalse(app.staticTexts["export-error"].exists)
-        // Native activity content is verified in the actual screen capture, not
-        // through App-only accessibility (the activity UI is remotely hosted).
         keep(app, "share")
-        // Cancel the native sheet; never copy/send or pretend it completed.
-        let close = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Close", "Cancel")).firstMatch
-        if close.exists { close.tap() } else { app.swipeDown() }
-        XCTAssertTrue(app.buttons["export-share-zip"].waitForExistence(timeout: 10))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 30))
+        _ = app.storeTarget("export-share-zip")
         XCTAssertFalse(app.buttons["export-delete-sources"].exists)
     }
 
