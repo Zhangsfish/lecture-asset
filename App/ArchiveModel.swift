@@ -240,6 +240,15 @@ final class ArchiveModel: ObservableObject {
         }
     }
 
+    /// Checking after cancellation or a permissions change only unlocks the
+    /// separate delete button. The user must still confirm any deletion.
+    func retryDeletionCheck(job: ProcessingJob) async {
+        guard !isBusy, !exportBusy, state?.jobId == job.id else { return }
+        exportBusy = true
+        defer { exportBusy = false }
+        await refreshDeletionEligibility(job: job)
+    }
+
     @discardableResult
     func refreshDeletionEligibility(job: ProcessingJob) async -> SourceDeletionSummary? {
         deletionSummary = nil

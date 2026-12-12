@@ -31,6 +31,7 @@ struct ConfirmationView: View {
                                         model.removeOnConfirm(entry.localIdentifier)
                                     } label: {
                                         ConfirmationThumbnail(asset: asset)
+                                            .id(asset.modificationDate)
                                             .aspectRatio(1, contentMode: .fill)
                                             .clipShape(RoundedRectangle(cornerRadius: 12))
                                             .overlay(alignment: .bottomLeading) {
@@ -64,7 +65,7 @@ struct ConfirmationView: View {
                 BatchBar(count: model.selection.count) {
                     Button("confirm.start") {
                         guard let pages = model.frozenJobPages() else {
-                            startFailed = true
+                            startFailed = !model.showLibraryChange
                             return
                         }
                         do {

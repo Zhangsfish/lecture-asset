@@ -47,6 +47,37 @@ final class S01RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testUnreadableArchiveStopsRepairUntilExplicitRetry() async throws {
+        var saved = ProcessingJob(pages: [page(1)])
+        saved.phase = .completed
+        saved.pages[0].phase = .completed
+        try JobStore.save(saved)
+        defer { clean(saved) }
+        // Missing JPEG and an archive checkpoint that cannot be read as a file.
+        let checkpoint = try ArchiveStore.url(for: saved)
+        try FileManager.default.createDirectory(at: checkpoint, withIntermediateDirectories: false)
+        let model = ProcessingModel(pipeline: SyntheticPageProcessor(failingIndex: 0),
+                                    hasFullPhotoAccess: { true })
+        for _ in 0..<200 {
+            if !model.isRestoring { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertTrue(model.storageFailed)
+        XCTAssertNil(model.job)
+        XCTAssertEqual(try JobStore.loadLatest()?.phase, .completed)
+
+        try FileManager.default.removeItem(at: checkpoint)
+        var archive = ArchiveState(jobId: saved.id)
+        archive.phase = .ready
+        try ArchiveStore.save(archive, job: saved)
+        model.retryRestore()
+        try await waitForPhase(.failed, model: model)
+        XCTAssertFalse(model.storageFailed)
+        XCTAssertEqual(model.job?.id, saved.id)
+        XCTAssertEqual(try ArchiveStore.load(job: saved)?.phase, .paused)
+    }
+
+    @MainActor
     func testRestoringTwoDamagedPagesRequiresBothRepairsAndInvalidatesTheirOCR() async throws {
         var saved = ProcessingJob(pages: [page(1), page(2)])
         saved.phase = .completed

@@ -254,6 +254,12 @@ struct ProcessingView: View {
                 .frame(minHeight: 44)
                 .disabled(archive.exportBusy)
                 .accessibilityIdentifier("export-delete-sources")
+            } else if archive.exportError != nil && !archive.exportBusy {
+                Button("export.recheckSources") {
+                    Task { await archive.retryDeletionCheck(job: job) }
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("export-recheck-sources")
             } else {
                 Text("export.cleanupLockedHint").font(.footnote).foregroundStyle(.secondary)
             }

@@ -25,7 +25,12 @@ struct ContentView: View {
                 } else if processor.job != nil {
                     ProcessingView(model: processor)
                 } else if processor.storageFailed {
-                    Text("processing.storageFailed").padding()
+                    VStack(spacing: 16) {
+                        Text("processing.storageFailed")
+                        Button("processing.retryRestore") { processor.retryRestore() }
+                            .buttonStyle(PrimaryAction())
+                    }
+                    .padding()
                 } else if model.authorization == .authorized {
                     gallery
                 } else {
@@ -43,8 +48,14 @@ struct ContentView: View {
             }
         }
         .tint(.lectureBlue)
+        .alert("selection.changed", isPresented: $model.showLibraryChange) {
+            Button("common.ok", role: .cancel) {}
+        }
         .onChange(of: processor.job?.id) { previous, current in
-            if previous != nil && current == nil { model.refreshAuthorization() }
+            if previous != nil && current == nil {
+                // Successful cleanup intentionally removes the just-processed photos.
+                model.refreshAuthorization(notifySelectionChanges: false)
+            }
         }
         .sheet(isPresented: $showingAbout) { AboutSupportView() }
         .sheet(isPresented: $showingTutorial) { TutorialView() }
@@ -54,7 +65,7 @@ struct ContentView: View {
             showingTutorial = processor.job == nil && !processor.storageFailed && model.authorization == .notDetermined
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.refreshAuthorization() }
+            if phase == .active { model.refreshAuthorization(notifySelectionChanges: processor.job == nil) }
             if phase == .background { processor.pauseAfterCurrentPage() }
         }
     }
@@ -82,9 +93,6 @@ struct ContentView: View {
                 }
                 .accessibilityIdentifier("selection-confirm")
             }
-        }
-        .alert("selection.changed", isPresented: $model.showLibraryChange) {
-            Button("common.ok", role: .cancel) {}
         }
         .overlay(alignment: .top) {
             if model.showsSelectionLimit {

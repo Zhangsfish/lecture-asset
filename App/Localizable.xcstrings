@@ -641,6 +641,22 @@
         }
       }
     },
+    "processing.retryRestore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try restoring again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新恢复任务"
+          }
+        }
+      }
+    },
     "processing.retryCheckpoint": {
       "localizations": {
         "en": {
@@ -1261,6 +1277,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "相册删除已成功，App 工作文件仍待清理；不会再次请求删除相册。"
+          }
+        }
+      }
+    },
+    "export.recheckSources": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck ZIP and source photos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核对 ZIP 和原照片"
           }
         }
       }

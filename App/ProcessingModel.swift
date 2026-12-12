@@ -40,6 +40,12 @@ final class ProcessingModel: ObservableObject {
         pauseRequested = true
     }
 
+    func retryRestore() {
+        guard storageFailed, job == nil, !isRestoring, activeTask == nil else { return }
+        isRestoring = true
+        Task { await restore() }
+    }
+
     func retryCheckpoint() {
         guard storageFailed, let current = job, activeTask == nil else { return }
         guard persist(current) else { return }
@@ -150,6 +156,7 @@ final class ProcessingModel: ObservableObject {
                 return saved
             }.value
             job = recovered
+            storageFailed = false
         } catch {
             storageFailed = true
         }
